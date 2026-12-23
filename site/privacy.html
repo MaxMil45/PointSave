@@ -10,8 +10,12 @@
   <meta property="og:description" content="What the PointSave browser extension reads, how it checks pictures locally, which websites it contacts and what it stores.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="PointSave">
-  <meta property="og:image" content="saved.webp">
-  <meta property="og:image:alt" content="PointSave saving a landscape from a demo gallery">
+  <meta property="og:url" content="https://maxmil45.github.io/PointSave/privacy.html">
+  <meta property="og:image" content="https://maxmil45.github.io/PointSave/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="PointSave: point at it, save as PNG">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="icon.png" type="image/png">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -58,6 +62,10 @@
     <p>PointSave stores one preference in the browser’s local extension storage (<code>chrome.storage.local</code>). It remembers whether to save as PNG or keep the original format. The browser manages the keyboard shortcut separately. You can change the preference in the PointSave popup.</p>
     <p>Pictures and previews are processed temporarily. PointSave sets a three-minute timer to release the temporary file links it creates. It uses the browser’s downloads API to write files to <strong>Saved Images</strong> in your downloads folder by default. It checks the download’s progress, size and filename to report the result.</p>
     <p>Files and browser download records can remain after you remove the extension. You can delete the files in your file manager and clear the records in your browser’s downloads list.</p>
+
+    <h2>Your choices</h2>
+    <p>You decide when PointSave saves anything. In your browser’s extension settings you can limit which sites it may run on, turn it off or remove it. Removing it deletes its stored preference.</p>
+    <p>PointSave uses the information above only to find, check and save the picture you asked for. The use of information received from Google APIs will adhere to the <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Chrome Web Store User Data Policy, including the Limited Use requirements</a>.</p>
 
     <h2>Questions or concerns</h2>
     <p>Contact MaxMil45 through <a href="https://github.com/MaxMil45/PointSave/issues">PointSave’s GitHub issues</a>. Issues are public, so leave out private links, pictures and personal details.</p>
