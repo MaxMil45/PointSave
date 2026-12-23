@@ -71,7 +71,7 @@
     if (/(^|\.)bing\.com$/.test(location.hostname)) {
       try {
         const u = JSON.parse(img.closest('[m]').getAttribute('m')).murl;
-        if (/^https?:/.test(u)) return [u];
+        if (/^https?:/.test(u) && abs(u)) return [abs(u)];
       } catch { /* not a search result */ }
     }
     const small = /^https:\/\/th\.wallhaven\.cc\/\w+\/(\w\w)\/(\w+)\.\w+$/.exec(src);
@@ -93,15 +93,20 @@
       list.push(...sizes.sort((a, b) => b[1][0] - a[1][0]).slice(0, 1).map(s => abs(s[0])));
     } catch { /* something else */ }
     // Only links that point straight at an image file, so ad links are never followed.
-    const link = img.closest('a[href]')?.href;
+    const link = abs(img.closest('a[href]')?.getAttribute('href') || '#');
+    const gallery = img.closest('[data-pswp-src]')?.getAttribute('data-pswp-src');
+    if (gallery) list.push(abs(gallery));
     if (link && /^https?:[^?#]*\.(png|jpe?g|webp|avif|gif|bmp)([?#]|$)/i.test(link)) list.push(link);
     return list;
   }
 
+  // The next element out, as drawn: through shadow roots and the slots their contents sit in.
+  const outer = p => p.assignedSlot || p.parentNode || p.host;
+
   function boxOf(el, padding) {
     const r = el.getBoundingClientRect(), s = getComputedStyle(el);
-    const k = el.offsetWidth ? r.width / el.offsetWidth : 1;
-    const n = side => k * ((parseFloat(s[`border${side}Width`]) || 0) + (padding ? parseFloat(s[`padding${side}`]) || 0 : 0));
+    const k = el.offsetWidth ? r.width / el.offsetWidth : 1, ky = el.offsetHeight ? r.height / el.offsetHeight : k;
+    const n = side => (/^[TB]/.test(side) ? ky : k) * ((parseFloat(s[`border${side}Width`]) || 0) + (padding ? parseFloat(s[`padding${side}`]) || 0 : 0));
     return { x: r.x + n('Left'), y: r.y + n('Top'), w: r.width - n('Left') - n('Right'), h: r.height - n('Top') - n('Bottom'), k };
   }
 
@@ -109,15 +114,37 @@
     let { x, y } = box, r = x + box.w, b = y + box.h;
     const cut = q => { x = Math.max(x, q.left); y = Math.max(y, q.top); r = Math.min(r, q.right); b = Math.min(b, q.bottom); };
     cut({ left: 0, top: 0, right: innerWidth, bottom: innerHeight });
-    for (let p = el.parentNode; p; p = p.parentNode || p.host)
-      if (p instanceof Element && p !== document.body && p !== document.documentElement && getComputedStyle(p).overflow !== 'visible')
-        cut(p.getBoundingClientRect());
+    // A box only cuts off what is positioned inside it: fixed and absolute pictures escape some of the boxes around them.
+    const onTop = e => e.matches(':modal, :popover-open, :fullscreen');
+    const trim = (e, s) => { // clip-path: inset(top right bottom left)
+      const m = /^inset\(([^)]*?)(?: round .*)?\)/.exec(s.clipPath);
+      if (!m) return;
+      const q = e.getBoundingClientRect(), v = m[1].trim().split(/\s+/), [t, ri = t, bo = t, le = ri] = v;
+      const len = (a, full) => (parseFloat(a) || 0) * (a.endsWith('%') ? full / 100 : 1);
+      cut({ left: q.left + len(le, q.width), top: q.top + len(t, q.height), right: q.right - len(ri, q.width), bottom: q.bottom - len(bo, q.height) });
+    };
+    const own = getComputedStyle(el);
+    let pos = own.position;
+    trim(el, own);
+    for (let p = onTop(el) ? null : outer(el); p; p = outer(p)) {
+      if (!(p instanceof Element) || p === document.body || p === document.documentElement) continue;
+      const s = getComputedStyle(p);
+      trim(p, s);
+      const holds = s.transform !== 'none' || s.filter !== 'none' || s.perspective !== 'none' || s.translate !== 'none' || s.scale !== 'none' || s.rotate !== 'none'
+        || (s.backdropFilter || 'none') !== 'none' || /paint|layout|strict|content/.test(s.contain) || /transform|filter|perspective/.test(s.willChange);
+      if (!holds && (pos === 'fixed' || (pos === 'absolute' && s.position === 'static'))) continue;
+      const q = p.getBoundingClientRect(), all = { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity };
+      if (s.overflowX !== 'visible') cut({ ...all, left: q.left, right: q.right });
+      if (s.overflowY !== 'visible') cut({ ...all, top: q.top, bottom: q.bottom });
+      pos = s.position;
+      if (onTop(p)) break;
+    }
     return { x, y, w: Math.max(0, r - x), h: Math.max(0, b - y) };
   }
 
-  const alpha = c => { const m = /rgba\(.*,\s*([\d.]+)\)/.exec(c); return m ? +m[1] : 1; };
+  const alpha = c => { const m = /(?:rgba\([^)]*,|\/)\s*([\d.]+)(%?)\s*\)/.exec(c); return m ? m[1] / (m[2] ? 100 : 1) : 1; };
   function backdrop(el) {
-    for (let p = el; p; p = p.parentNode || p.host)
+    for (let p = el; p; p = outer(p))
       if (p instanceof Element) { const c = getComputedStyle(p).backgroundColor; if (alpha(c) > 0.9) return c; }
     return '#fff';
   }
@@ -125,7 +152,7 @@
   // Mirrored pictures must be compared mirrored. The saved file stays the normal way round.
   function mirrored(el) {
     let m = new DOMMatrix();
-    for (let p = el; p; p = p.parentNode || p.host) if (p instanceof Element) {
+    for (let p = el; p; p = outer(p)) if (p instanceof Element) {
       const s = getComputedStyle(p);
       if (s.scale && s.scale !== 'none') { const [x, y = x] = s.scale.split(' ').map(Number); m = new DOMMatrix([x, 0, 0, y, 0, 0]).multiply(m); }
       if (s.transform !== 'none') { const t = new DOMMatrix(s.transform); m = new DOMMatrix([t.a, t.b, t.c, t.d, 0, 0]).multiply(m); }
@@ -169,34 +196,46 @@
         if (part instanceof SVGElement && !part.contains(el)) defs.append(styledCopy(part));
       }
     }
+    const w = el.width.baseVal.value, h = el.height.baseVal.value;
+    if (!copy.hasAttribute('viewBox') && w && h) copy.setAttribute('viewBox', `0 0 ${w} ${h}`);
     copy.setAttribute('width', box.w); copy.setAttribute('height', box.h);
     copy.style.color = getComputedStyle(el).color;
     copy.style.transform = 'none'; copy.style.position = 'static'; copy.style.margin = '0';
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy));
   }
 
+  // Dark modes often show pictures as negatives. Twice inverted is normal again.
+  function inverted(el) {
+    let odd = false;
+    for (let p = el; p; p = outer(p)) if (p instanceof Element)
+      for (const m of getComputedStyle(p).filter.matchAll(/invert\(([\d.]+)\)/g)) if (+m[1] > 0.5) odd = !odd;
+    return odd;
+  }
+
   // Everything this element shows, front to back.
   function describe(el) {
     const style = getComputedStyle(el);
     const make = (kind, urls, box, fit) => ({
-      kind, urls: [...new Set(urls.filter(Boolean))], box, fit, clip: visiblePart(el, box), backdrop: backdrop(el), flip: mirrored(el),
+      kind, urls: [...new Set(urls.filter(Boolean))], box, fit, clip: visiblePart(el, box), backdrop: backdrop(el), flip: mirrored(el), invert: inverted(el), crisp: style.imageRendering === 'pixelated',
       originals: el instanceof HTMLImageElement ? originals(el, el.currentSrc || el.src) : [],
       name: el.getAttribute('alt') || el.getAttribute('aria-label') || ''
     });
     if (el instanceof HTMLImageElement || (el instanceof HTMLInputElement && el.type === 'image')) {
       const urls = (el instanceof HTMLImageElement ? imgUrls(el) : [el.src]).filter(Boolean);
-      const isBlank = el.naturalWidth <= 2 && el.naturalHeight <= 2 && urls.length < 2;
+      // A width of 0 means broken or still loading. That still counts: what's behind it isn't what was pointed at.
+      const isBlank = el.naturalWidth > 0 && el.naturalWidth <= 2 && el.naturalHeight <= 2 && urls.length < 2;
       if (urls.length && !isBlank)
         return [make('image', urls, boxOf(el, true), { mode: 'img', size: style.objectFit, pos: style.objectPosition })];
     }
     if (el instanceof HTMLObjectElement || el instanceof HTMLEmbedElement) {
-      const src = el.data || el.src;
+      const src = abs(el.data || el.src);
       if (/^image\//.test(el.type) || /^[^?#]*\.(png|jpe?g|webp|avif|gif|bmp|svg)([?#]|$)/i.test(src || ''))
         return [make('image', [src], boxOf(el, true), { mode: 'img', size: style.objectFit, pos: style.objectPosition })];
     }
+    const svgFit = e => ({ mode: 'img', size: { none: 'fill', slice: 'cover' }[/none|slice/.exec(e.getAttribute('preserveAspectRatio'))?.[0]] || 'contain', pos: '50% 50%' });
     const plain = () => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, k: 1 }; };
     if (el instanceof SVGImageElement)
-      return [make('image', [abs(el.href.baseVal)], plain(), { mode: 'img', size: 'contain', pos: '50% 50%' })];
+      return [make('image', [abs(el.href.baseVal)], plain(), svgFit(el))];
     if (el instanceof HTMLCanvasElement || el instanceof HTMLVideoElement) {
       const box = boxOf(el, true), video = el instanceof HTMLVideoElement;
       let data = null;
@@ -208,23 +247,46 @@
       const shown = make(video ? 'video' : 'canvas', [data], box, { mode: 'img', size: style.objectFit, pos: style.objectPosition });
       // Before a video is played, its cover picture is what you see.
       if (video && el.poster && !el.played.length)
-        return [{ ...make('image', [el.poster], box, { mode: 'img', size: 'contain', pos: '50% 50%' }) }, ...data?.length > 10 ? [shown] : []];
+        return [{ ...make('image', [el.poster], box, { mode: 'img', size: style.objectFit, pos: style.objectPosition }) }, ...data?.length > 10 ? [shown] : []];
       if (box.w >= 32 && box.h >= 32) return [shown];
     }
     if (el instanceof SVGSVGElement) {
       const box = plain();
-      if (box.w >= 48 && box.h >= 48) return [{ ...make('image', [svgText(el, box)], box, { mode: 'img', size: 'contain', pos: '50% 50%' }), drawing: true }];
+      if (box.w >= 48 && box.h >= 48) return [{ ...make('image', [svgText(el, box)], box, { mode: 'img', size: 'contain', pos: '50% 50%' }), drawing: true },
+        // A photo set inside a drawing, as many sites do for avatars and cut-out shapes.
+        ...el.querySelectorAll('image').length === 1 ? [el.querySelector('image')].map(i => make('image', [abs(i.href.baseVal)], box, svgFit(i))) : []];
     }
-    const out = [];
-    for (const s of [getComputedStyle(el, '::before'), getComputedStyle(el, '::after'), style]) {
+    const out = [], px = v => parseFloat(v) || 0;
+    // Where a ::before or ::after sits. The browser doesn't say directly, so work it out from its styles.
+    const layerBox = (s, last) => {
+      const b = boxOf(el, false), w = parseFloat(s.width), h = parseFloat(s.height);
+      if (!(w > 0 && h > 0)) return b;
+      const extra = s.boxSizing === 'border-box' ? [0, 0] : [px(s.paddingLeft) + px(s.paddingRight), px(s.paddingTop) + px(s.paddingBottom)];
+      const size = { w: (w + extra[0]) * b.k, h: (h + extra[1]) * b.k, k: b.k };
+      if (s.position === 'absolute')
+        return style.position === 'static' ? b : { x: b.x + (px(s.left) + px(s.marginLeft)) * b.k, y: b.y + (px(s.top) + px(s.marginTop)) * b.k, ...size };
+      const c = boxOf(el, true);
+      return s.position === 'fixed' ? b : { x: c.x, y: last ? c.y + c.h - size.h : c.y, ...size };
+    };
+    const after = getComputedStyle(el, '::after');
+    for (const s of [getComputedStyle(el, '::before'), after, style]) {
       const own = s === style;
       if (!own && s.content === 'none') continue;
       const drawn = cssUrls(s.content);
-      if (drawn.length) out.push(make('image', drawn, boxOf(el, true), { mode: 'img', size: 'none', pos: '0% 0%' }));
+      if (drawn.length) out.push(make('image', drawn, boxOf(el, true), own ? { mode: 'img', size: s.objectFit, pos: s.objectPosition } : { mode: 'img', size: 'none', pos: '0% 0%' }));
       const sizes = splitList(s.backgroundSize), places = splitList(s.backgroundPosition);
       splitList(s.backgroundImage).forEach((layer, i) => {
         const urls = cssUrls(layer);
-        if (urls.length) out.push({ ...make('background', urls, boxOf(el, false), { mode: 'bg', size: sizes[i % sizes.length], pos: places[i % places.length] }), own });
+        if (!urls.length) return;
+        const whole = { x: 0, y: 0, w: innerWidth, h: innerHeight, k: 1 }, root = document.documentElement;
+        // The page's own background covers the whole window, however short the page is.
+        const page = own && (el === root || (el === document.body && getComputedStyle(root).backgroundImage === 'none'));
+        const box = page ? boxOf(root, false) : own ? boxOf(el, false) : layerBox(s, s === after);
+        // A fixed background is laid out on the window and only shows through the element.
+        const fixed = splitList(s.backgroundAttachment);
+        const place = { ...fixed[i % fixed.length] === 'fixed' ? { box: { ...whole, w: root.clientWidth }, clip: visiblePart(el, box) } : {}, ...page ? { clip: whole } : {} };
+        const repeats = splitList(s.backgroundRepeat);
+        out.push({ ...make('background', urls, box, { mode: 'bg', size: sizes[i % sizes.length], pos: places[i % places.length], repeat: repeats[i % repeats.length] }), ...place, own });
       });
     }
     return out;
@@ -240,11 +302,17 @@
   window.addEventListener('message', e => {
     if (!code || e.data?.code !== code) return;
     e.stopImmediatePropagation();
-    const { up, x, y, k } = e.data;
+    const { up, x, y, k, clip } = e.data;
     if (!up) { passed = { x: +x, y: +y }; return; }
     // Going up: a frame asks where it sits, and each page adds the position of the frame inside itself.
     for (const el of everyFrame(document)) if (el.contentWindow === e.source) {
       const b = boxOf(el, true), at = { x: b.x + x * b.k, y: b.y + y * b.k, k: k * b.k };
+      // Only the part of the frame that this page shows counts.
+      const v = at.clip = visiblePart(el, b);
+      if (clip) {
+        const l = Math.max(v.x, b.x + clip.x * b.k), t = Math.max(v.y, b.y + clip.y * b.k);
+        at.clip = { x: l, y: t, w: Math.max(0, Math.min(v.x + v.w, b.x + (clip.x + clip.w) * b.k) - l), h: Math.max(0, Math.min(v.y + v.h, b.y + (clip.y + clip.h) * b.k) - t) };
+      }
       if (window === window.top) passed = at; else window.parent.postMessage({ code, up, ...at }, '*');
       return;
     }
@@ -268,11 +336,15 @@
       const covered = covers.some(c => !inside(el, c));
       if (el instanceof HTMLIFrameElement) {
         const b = boxOf(el, true);
-        if (!covered) { found.solid.push({ el, frame: { x: (p.x - b.x) / b.k, y: (p.y - b.y) / b.k } }); covers.push(el); }
+        (covered ? found.covered : found.solid).push({ el, guess: covered, frame: { x: (p.x - b.x) / b.k, y: (p.y - b.y) / b.k } });
+        if (!covered) covers.push(el);
         continue;
       }
-      const hits = describe(el).map(h => ({ ...h, el }));
-      const isBig = h => h.box.w >= 40 && h.box.h >= 40, big = hits.filter(isBig);
+      // Below a short page only <html> is under the pointer, but the body's background is still what shows.
+      const bare = el === document.documentElement && document.body && !document.elementsFromPoint(p.x, p.y).includes(document.body);
+      const hits = [...describe(el), ...bare ? describe(document.body) : []].map(h => ({ ...h, el }));
+      // Header logos and avatars are small, but they are still what is being pointed at.
+      const isBig = ({ box: { w, h } }) => (w >= 40 && h >= 40) || (Math.min(w, h) >= 24 && (Math.max(w, h) >= 64 || el instanceof HTMLImageElement)), big = hits.filter(isBig);
       if (covered) { found.covered.push(...big.map(h => ({ ...h, guess: true }))); continue; }
       found.solid.push(...big.filter(h => !h.own));
       found.behind.push(...big.filter(h => h.own)); // a picture inside this box is drawn over its background
@@ -296,7 +368,7 @@
     }
     list.length = Math.min(list.length, 6);
     below = list.map(h => h.frame && { el: h.el, ...h.frame });
-    return list.map(({ el, frame, ...h }, i) => frame ? { frame: i } : { ...h, title: document.title, page: location.href });
+    return list.map(({ el, frame, ...h }, i) => frame ? { frame: i, guess: h.guess } : { ...h, title: document.title, page: location.href });
   }
 
   async function read(url) {
@@ -316,33 +388,40 @@
   function toast({ tone, title, detail, thumb, actions = [] }) {
     toastHost?.remove();
     const css = (el, s) => { el.style.cssText = s; return el; };
-    const host = toastHost = css(document.createElement('div'), 'all:initial;position:fixed;inset:auto 20px 20px auto;margin:0;padding:0;border:0;background:none;z-index:2147483647');
+    const make = tag => document.createElementNS('http://www.w3.org/1999/xhtml', tag); // the page may be a bare SVG file
+    const host = toastHost = css(make('div'), 'all:initial;position:fixed;inset:auto 20px 20px auto;margin:0;padding:0;border:0;background:none;z-index:2147483647');
     const edge = { good: '#3fb950', warn: '#e3a008', bad: '#f05252', busy: '#7aa2f7' }[tone];
-    const card = css(document.createElement('div'), `display:flex;gap:12px;align-items:center;max-width:380px;padding:12px 14px;border-radius:10px;background:#1c1f24;color:#fff;font:14px/1.4 "Segoe UI",sans-serif;box-shadow:0 6px 24px #0006;border-left:5px solid ${edge}`);
+    const card = css(make('div'), `display:flex;gap:12px;align-items:center;max-width:380px;padding:12px 14px;border-radius:10px;background:#1c1f24;color:#fff;font:14px/1.4 "Segoe UI",sans-serif;box-shadow:0 6px 24px #0006;border-left:5px solid ${edge}`);
     card.setAttribute('role', 'status');
     if (thumb) {
       const i = css(new Image(), 'width:56px;height:56px;object-fit:contain;background:#fff2;border-radius:6px;flex:none');
       i.onerror = () => i.remove(); i.src = thumb; card.append(i);
     }
-    const text = document.createElement('div');
-    const h = css(document.createElement('div'), 'font-weight:600'); h.textContent = title;
-    const d = css(document.createElement('div'), 'opacity:.8;font-size:13px;overflow-wrap:anywhere'); d.textContent = detail || '';
+    const text = make('div');
+    const h = css(make('div'), 'font-weight:600'); h.textContent = title;
+    const d = css(make('div'), 'opacity:.8;font-size:13px;overflow-wrap:anywhere'); d.textContent = detail || '';
     text.append(h, d);
     for (const a of actions) {
-      const b = css(document.createElement('button'), 'margin:8px 8px 0 0;padding:5px 10px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:600 13px "Segoe UI",sans-serif;cursor:pointer');
+      const b = css(make('button'), 'margin:8px 8px 0 0;padding:5px 10px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:600 13px "Segoe UI",sans-serif;cursor:pointer');
       b.textContent = a.label;
       b.onclick = e => { if (e.isTrusted) { host.remove(); chrome.runtime.sendMessage({ to: 'background', op: 'store', file: a.file }); } };
       text.append(b);
     }
     card.append(text);
     host.attachShadow({ mode: 'closed' }).append(card);
-    document.documentElement.append(host);
+    const root = document.documentElement;
+    if (root instanceof SVGElement) {
+      const holder = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
+      holder.setAttribute('width', '100%'); holder.setAttribute('height', '100%');
+      holder.append(host); root.append(holder);
+    } else root.append(host);
     try { host.popover = 'manual'; host.showPopover(); css(host, host.style.cssText + ';display:block'); } catch { /* still visible through z-index */ }
     setTimeout(() => host.remove(), actions.length ? 15000 : 4000);
   }
 
   globalThis.__imageSaver = {
-    pointer: useMenu => ({ p: useMenu ? menu : last, width: innerWidth }),
+    // When zoomed in with a pinch, the snapshot shows only part of the window.
+    pointer: useMenu => ({ p: useMenu ? menu : last, width: innerWidth / visualViewport.scale, left: visualViewport.offsetLeft, top: visualViewport.offsetTop }),
     find, read, arm, passDown, passUp, passedOn, hideToast, toast
   };
 })();

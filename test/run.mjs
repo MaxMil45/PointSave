@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import puppeteer from 'puppeteer-core';
+import * as more from './cases.mjs';
 
 const BROWSERS = { chrome: 'C:/Program Files/Google/Chrome/Application/chrome.exe', edge: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' };
 const ext = path.resolve(import.meta.dirname, '../extension');
@@ -27,17 +28,19 @@ function gif(w, h) { // tiny uncompressed two-frame GIF
 
 async function suite(name, exe) {
   const files = {}, hits = [];
-  let rotate = 0;
+  let rotate = 0, dynPhase = 1;
   const server = http.createServer((q, s) => {
     const u = new URL(q.url, 'http://x'), p = u.pathname.slice(1);
     hits.push(p);
-    const send = (type, body) => { s.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); s.end(body); };
+    const send = (type, body, extra = {}) => { s.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', ...extra }); s.end(body); };
     const refuse = code => { s.writeHead(code, { 'content-type': 'text/html' }); s.end('<html>no</html>'); };
+    if (p === 'page') for (const [k, v] of Object.entries(more.headers[u.searchParams.get('c')] || {})) s.setHeader(k, v);
     if (p === 'page') return send('text/html', `<!doctype html><title>Test page</title><style>body{margin:20px;background:#fff}</style>${pages[u.searchParams.get('c')]}`);
     if (p === 'ad') return send('text/html', '<body style="margin:0"><a href="/clicked" style="position:relative;display:block"><img src="/a.jpg" width=300 height=200><span style="position:absolute;inset:0"></span></a>');
     if (p === 'outer') return send('text/html', `<body style="margin:0"><iframe src="http://localhost:${port}/ad" width=300 height=200 style="border:0;margin:5px"></iframe>`);
     if (p === 'hotlink.webp') return /\/\/localhost:/.test(q.headers.referer || '') ? send('image/webp', files['a.webp']) : send('text/html', '<h1>No hotlinking</h1>');
     if (p === 'rotating') return send('image/png', files[rotate++ ? 'b.png' : 'a.png']);
+    if (p === 'dyn.png') return send('image/png', files[dynPhase === 1 ? 'a.png' : 'b.png'], { 'cache-control': 'no-cache', etag: `"v${dynPhase}"` });
     if (p === 'once.png') return hits.filter(h => h === p).length > 1 ? refuse(403) : send('image/png', files['a.png']);
     if (p === 'direct') { s.writeHead(302, { location: '/a.jpg' }); return s.end(); }
     if (p === 'resize.jpg') return send('image/png', files[u.searchParams.has('w') ? 'small.png' : 'a.png']);
@@ -94,7 +97,25 @@ async function suite(name, exe) {
     lazy: at('data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'data-src="/a.png"'),
     playbutton: `<div id=t style="position:relative;width:300px;height:200px;background:url(/a.png) center/cover"><svg viewBox="0 0 60 60" style="position:absolute;left:120px;top:70px;width:60px;height:60px"><circle cx=30 cy=30 r=30 fill=red /><path d="M22 16l24 14-24 14z" fill=#fff /></svg></div>`,
     text: '<p id=t style="width:300px;height:100px">Just words</p>',
-    modal: `${at('/a.png')}<div style="position:fixed;inset:0;background:#fff">A box covering the picture</div>`
+    modal: `${at('/a.png')}<div style="position:fixed;inset:0;background:#fff">A box covering the picture</div>`,
+    vstretch: '<img id=t src="/wide.png" width=300 height=300>',
+    fakebig_with_sharp: at('/small.png', 'srcset="/small.png 300w, /a.png 600w" sizes="100px" data-full="/fake.png"'),
+    dyn_xorigin: at(`${B}/dyn.png`),
+    fixed_in_hidden: `<div style="overflow:hidden;width:100px;height:100px"><img id=t src="/a.png" style="position:fixed;left:250px;top:50px;width:300px;height:200px"></div>`,
+    abs_in_hidden: `<div style="overflow:hidden;width:100px;height:100px"><img id=t src="/a.png" style="position:absolute;left:250px;top:50px;width:300px;height:200px"></div>`,
+    overflow_x_clip: `<div style="overflow-x:clip;height:5px;width:400px">${at('/a.png')}</div>`,
+    oklch_iframe: `<div style="position:relative;width:300px;height:200px"><iframe src="${B}/ad" width=300 height=200 style="border:0"></iframe><div id=t style="position:absolute;inset:0;background:oklch(0 0 0 / 0)"></div></div>`,
+    spacer_iframe: `<div style="position:relative;width:300px;height:200px"><iframe src="${B}/ad" width=300 height=200 style="border:0"></iframe><img id=t src="/clear.png" style="position:absolute;inset:0;width:300px;height:200px"></div>`,
+    smooth_grad: at('/grad.png'),
+    bad_url_link: `<a href="http://[invalid/a.png">${at('/a.png')}</a>`,
+    poster_cover: '<video id=t poster="/a.png" style="width:180px;height:300px;object-fit:cover"></video>',
+    content_replaced: '<div id=t style="content:url(/a.png);width:300px;height:200px"></div>',
+    before_offset: '<style>#t::before{content:"";position:absolute;left:100px;top:100px;width:300px;height:200px;background:url(/a.png) center/cover}</style><div id=t style="position:relative;width:600px;height:400px"></div>',
+    bg_fixed: '<div style="height:250px"></div><div id=t style="width:300px;height:200px;background:url(/a.png) fixed center/cover"></div>',
+    nonuniform_scale: '<img id=t src="/a.png" width=200 height=200 style="padding:40px 0;background:#000;transform:scale(2, 0.5);transform-origin:0 0">',
+    clipped_iframe: `<div id=t style="width:70px;height:200px;overflow:hidden"><iframe src="${B}/ad" width=300 height=200 style="border:0"></iframe></div>`,
+    slotted_flip: `<div id=t style="display:block;width:300px;height:200px"><img src="/a.png" width=300 height=200 style="display:block"></div><script>t.attachShadow({mode:'open'}).innerHTML='<div style="transform:scaleX(-1)"><slot></slot></div>'</script>`,
+    svg_scaled: '<svg id=t width=300 height=200 style="transform:scale(0.5);transform-origin:0 0"><rect width=300 height=200 fill="#fc0"/><circle cx=200 cy=120 r=60 fill="#024"/></svg>'
   };
   // [status, file type, width, file it must match byte for byte]
   const want = {
@@ -107,8 +128,17 @@ async function suite(name, exe) {
     spacer: ['ok', 'png', 600, 'a.png'], snow: ['ok', 'png', 600, 'a.png'], inframe: ['ok', 'png', 600], emptyframe: ['ok', 'png', 600, 'a.png'], noeventsbg: ['ok', 'png', 600, 'a.png'], noeventsinbox: ['ok', 'png', 600, 'a.png'],
     compact: ['ok', 'png', 600, 'a.png'], flipped: ['ok', 'png', 600, 'a.png'], icon: ['ok', 'png', 2048], viewbox: ['ok', 'png', 2048],
     guesspath: ['ok', 'png', 600, 'a.png'], guessquery: ['ok', 'png', 600, 'a.png'], guesswrong: ['ok', 'png', 300, 'small.png'], fakebig: ['ok', 'png', 300, 'small.png'], stretched: ['low'], lazy: ['unsure'], direct: ['ok', 'png', 600],
-    playbutton: ['ok', 'png', 600, 'a.png'], tainted: ['none'], blurry: ['low'], rotating: ['unsure'], once: ['none'], text: ['none'], modal: ['none']
+    playbutton: ['ok', 'png', 600, 'a.png'], tainted: ['none'], blurry: ['low'], rotating: ['unsure'], once: ['none'], text: ['none'], modal: ['none'],
+    vstretch: ['low'], fakebig_with_sharp: ['ok', 'png', 600, 'a.png'], dyn_xorigin: ['low', 'png', 1200],
+    fixed_in_hidden: ['ok', 'png', 600, 'a.png'], abs_in_hidden: ['ok', 'png', 600, 'a.png'], overflow_x_clip: ['ok', 'png', 600, 'a.png'],
+    oklch_iframe: ['ok', 'png', 600], spacer_iframe: ['ok', 'png', 600], smooth_grad: ['ok', 'png', 600, 'grad.png'],
+    bad_url_link: ['ok', 'png', 600, 'a.png'], poster_cover: ['ok', 'png', 600, 'a.png'], content_replaced: ['ok', 'png', 600, 'a.png'],
+    before_offset: ['ok', 'png', 600, 'a.png'], bg_fixed: ['low', 'png', 600], nonuniform_scale: ['ok', 'png', 600, 'a.png'],
+    clipped_iframe: ['ok', 'png', 600], slotted_flip: ['ok', 'png', 600, 'a.png'], svg_scaled: ['ok', 'png', 2048]
   };
+
+  const extra = more.make(at, A, B);
+  Object.assign(pages, extra.pages); Object.assign(want, extra.want);
 
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'imgsaver-')), dl = path.join(profile, 'dl'), dir = path.join(dl, 'Saved Images');
   fs.mkdirSync(path.join(profile, 'Default'), { recursive: true }); fs.mkdirSync(dir, { recursive: true });
@@ -137,27 +167,43 @@ async function suite(name, exe) {
       'b.png': await make(1200, 800, 'image/png', 99), 'small.png': await make(300, 200, 'image/png', 7), 'tiny.png': await make(60, 40, 'image/png', 7), 'anim.gif': gif(192, 128),
       'photo.png': await make(600, 400, 'image/png', 7), 'photo-300x200.png': await make(300, 200, 'image/png', 7), 'other.png': await make(1200, 800, 'image/png', 99), 'other-300x200.png': await make(300, 200, 'image/png', 7),
       'fake.png': await make(1200, 800, 'image/png', 7, 300), 'stretched.png': await make(600, 400, 'image/png', 7, 150), 'clear.png': await make(600, 400, 'image/png', 0),
+      'wide.png': await make(600, 60, 'image/png', 7),
+      'grad.png': await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 600; c.height = 400; const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 400); gr.addColorStop(0, '#606878'); gr.addColorStop(1, '#98a0b0'); g.fillStyle = gr; g.fillRect(0, 0, 600, 400); return c.toDataURL('image/png').split(',')[1]; }).then(b => Buffer.from(b, 'base64')),
       'vb.svg': Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><rect width="400" height="200" fill="#fc0"/><circle cx="90" cy="90" r="60" fill="#024"/></svg>'),
       'v.svg': Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="#fc0"/><circle cx="90" cy="90" r="60" fill="#024"/></svg>')
     });
+    Object.assign(files, await more.drawn(page));
     const target = await browser.waitForTarget(t => t.type() === 'service_worker' && t.url().endsWith('background.js'), { timeout: 15000 });
     const sw = await target.worker();
     const go = () => sw.evaluate(async () => {
       const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       const r = await saveFromTab(t);
-      return { status: r.status, path: r.path, w: r.file?.w, h: r.file?.h, shot: !!r.screenshot, error: r.error };
+      return { status: r.status, path: r.path, w: r.file?.w, h: r.file?.h, shot: !!r.screenshot, error: r.error, report: r.report };
     });
     const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 
     const check = async (label, c, zoom = 1) => {
       const [status, type, w, exact] = want[c];
       hits.length = 0; rotate = 0;
+      if (c === 'dyn_xorigin') {
+        dynPhase = 1;
+        await page.goto(`${A}/page?c=${c}`, { waitUntil: 'networkidle0' });
+        await page.bringToFront(); await wait(300);
+        await page.mouse.move(5, 5); await page.mouse.move(170, 120, { steps: 4 }); await wait(300);
+        await go();
+        dynPhase = 2;
+      }
       const before = fs.readdirSync(dir).length;
-      await page.goto(c === 'direct' ? `${A}/direct` : `${A}/page?c=${c}`, { waitUntil: 'networkidle0' });
+      await page.goto(c === 'direct' ? `${A}/direct` : c === 'svgdoc' ? `${A}/v.svg` : `${A}/page?c=${c}`, { waitUntil: 'networkidle0' });
       await page.bringToFront();
       await sw.evaluate(async z => { const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }); await chrome.tabs.setZoom(t.id, z); }, zoom);
       await wait(300);
-      const b = await page.evaluate(() => { const r = (document.getElementById('t') || document.images[0]).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+      await more.act[c]?.(page);
+      // data-px and data-py point somewhere other than the middle.
+      const b = await page.evaluate(() => {
+        const e = document.getElementById('t') || document.images?.[0] || document.documentElement, r = e.getBoundingClientRect(), d = e.dataset || {};
+        return d.fixed ? d.fixed.split(',').map(Number) : [r.x + r.width * (d.px || 0.5), r.y + r.height * (d.py || 0.5)];
+      });
       if (c === 'modal') { b[0] = 150; b[1] = 120; }
       await page.mouse.move(5, 5);
       await page.mouse.move(b[0] * zoom, b[1] * zoom, { steps: 4 });
@@ -166,6 +212,7 @@ async function suite(name, exe) {
       if (r.status !== status) why.push(`status ${r.status}`);
       const wrote = fs.readdirSync(dir).length - before;
       if (wrote !== (status === 'ok' ? 1 : 0)) why.push(`${wrote} files written`);
+      if (status === 'low' && w && r.w !== w) why.push(`width ${r.w}`);
       if (r.path) {
         const data = fs.readFileSync(r.path);
         const magic = data.subarray(1, 4).toString() === 'PNG' ? 'png' : data.subarray(0, 3).toString() === 'GIF' ? 'gif' : '?';

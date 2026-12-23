@@ -39,9 +39,13 @@ async function snapshot(windowId) {
 
 // Many sites refuse images unless the request names the page it came from.
 let ruleId = 0;
+// Rules left behind if the browser stopped us halfway through a save.
+const cleaned = chrome.declarativeNetRequest.getSessionRules()
+  .then(rules => chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: rules.map(r => r.id) })).catch(() => {});
 async function withReferrer(page, urls, work) {
-  const domains = [...new Set(urls.filter(u => /^https?:/.test(u)).map(u => new URL(u).hostname))];
+  const domains = [...new Set(urls.filter(u => /^https?:/.test(u) && URL.canParse(u)).map(u => new URL(u).hostname))];
   if (!domains.length || !/^https?:/.test(page)) return work();
+  await cleaned;
   const id = ruleId = ruleId % 1000 + 1;
   await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id], addRules: [{
     id, condition: { requestDomains: domains, initiatorDomains: [chrome.runtime.id], resourceTypes: ['xmlhttprequest'] },
@@ -86,12 +90,12 @@ async function handOver(tabId, frameId, method, ...args) {
 }
 
 // Every picture that could be the one pointed at, looking inside frames as they come up.
-async function lookAt(tabId, frameId, point, depth = 0) {
+async function lookAt(tabId, frameId, point, depth = 0, guess = false) {
   const out = [];
   for (const hit of await call(tabId, frameId, 'find', point) || []) {
-    if (hit.frame === undefined) { out.push({ ...hit, frameId }); continue; }
+    if (hit.frame === undefined) { out.push({ ...hit, frameId, guess: guess || hit.guess }); continue; }
     const next = depth < 5 && await handOver(tabId, frameId, 'passDown', hit.frame);
-    if (next) out.push(...await lookAt(tabId, next.frameId, next.point, depth + 1));
+    if (next) out.push(...await lookAt(tabId, next.frameId, next.point, depth + 1, guess || hit.guess));
   }
   return out;
 }
@@ -135,18 +139,28 @@ async function run(tab, useMenu) {
   // blob: addresses only exist inside their own page.
   const readInPage = async (hit, urls) => (await Promise.all(urls.map(u => call(tabId, hit.frameId, 'read', u)))).filter(Boolean);
   const isBlob = u => u.startsWith('blob:');
+  // Position on the main page to position in the snapshot. They differ when zoomed in with a pinch.
+  const shift = o => o && { ...o, x: o.x - (top?.left || 0), y: o.y - (top?.top || 0), clip: o.clip && { ...o.clip, x: o.clip.x - (top?.left || 0), y: o.clip.y - (top?.top || 0) } };
   const attempt = async (hit, shot, only) => {
     const urls = only || [...await readInPage(hit, hit.urls.filter(isBlob)), ...hit.urls.filter(u => !isBlob(u))].slice(0, 8);
     const guesses = only ? [] : larger(urls.find(u => /^https?:/.test(u))).filter(u => !urls.includes(u));
-    const job = { ...hit, urls, guesses, title: hit.title || tab.title, shot, offset: await placeOf(hit.frameId), viewWidth: top?.width, format };
+    const job = { ...hit, urls, guesses, title: hit.title || tab.title, shot, offset: shift(await placeOf(hit.frameId)), viewWidth: top?.width, format };
     return withReferrer(/^https?:/.test(hit.page) ? hit.page : tab.url, [...urls, ...guesses], () => offscreen({ op: 'process', job }));
   };
 
   const slow = setTimeout(() => toast(tabId, { tone: 'busy', title: 'Getting the image…' }), 700);
-  let r = null, hit = null;
+  let r = null, hit = null, latest = shot;
+  // Areas that a picture further down must be visible in. Without this, a logo that can't be confirmed
+  // would be passed over, and the banner behind it saved instead.
+  const fronts = [];
+  const areaOf = async h => { const o = shift(await placeOf(h.frameId)); return o && { x: o.x + h.clip.x * o.k, y: o.y + h.clip.y * o.k, w: h.clip.w * o.k, h: h.clip.h * o.k }; };
   try {
+    const home = shift(await placeOf(at.frameId)), { x, y } = at.result.p;
+    const near = home && { x: home.x + x * home.k - 24, y: home.y + y * home.k - 24, w: 48, h: 48 };
     for (const h of hits) {
+      if (fronts.length) h.through = [...fronts, near].filter(Boolean);
       const next = await attempt(h, shot);
+      if (!h.guess && !next.clear) fronts.push(await areaOf(h));
       // Guesses that aren't visible on screen really were covered.
       if (h.guess && !['ok', 'low'].includes(next.status)) continue;
       const rank = s => ['none', 'unsure', 'low', 'ok'].indexOf(s);
@@ -160,8 +174,11 @@ async function run(tab, useMenu) {
       await call(tabId, 0, 'hideToast'); await sleep(600);
       places.clear(); places.set(0, { x: 0, y: 0, k: 1 });
       const [hits2, shot2] = await look();
-      const hit2 = hits2.find(h => h.urls[0] === hit.urls[0]);
+      // A canvas or video that has redrawn has a new address, so go by its kind.
+      const hit2 = hits2.find(h => h.urls[0] === hit.urls[0]) || hits2.find(h => h.kind === hit.kind && h.urls[0]?.startsWith('data:') && hit.urls[0]?.startsWith('data:'));
       if (hit2) {
+        hit2.through = hit.through;
+        hit = hit2; latest = shot2;
         const r2 = await attempt(hit2, shot2);
         if (r2.status !== 'none') r = r2;
       }
@@ -169,7 +186,7 @@ async function run(tab, useMenu) {
     if (r.status === 'none' || r.status === 'unsure') {
       const again = await readInPage(hit, hit.urls.filter(u => /^https?:/.test(u)).slice(0, 1));
       if (again.length) {
-        const r2 = await attempt(hit, shot, again);
+        const r2 = await attempt(hit, latest, again);
         if (r2.status !== 'none' && (r.status === 'none' || r2.status !== 'unsure')) r = r2;
       }
     }
@@ -182,7 +199,7 @@ async function run(tab, useMenu) {
     detail: r.soft ? `It's ${size}, but looks like a smaller picture that was stretched. No sharper version was found.`
       : `Only ${size}, stretched to fill a bigger space. No bigger version was found.`, actions: [{ label: 'Save anyway', file: r.file }] });
   else if (r.status === 'unsure') await toast(tabId, { tone: 'warn', title: "Couldn't confirm. Not saved", thumb: r.file.thumb,
-    detail: `This may not be the picture you pointed at (${size}).`, actions: [{ label: 'Save this one', file: r.file }, ...shotAction] });
+    detail: r.sheet ? 'This is one small part of a sheet of pictures. You can save the whole sheet, or a screenshot of the part you pointed at.' : `This may not be the picture you pointed at (${size}).`, actions: [{ label: 'Save this one', file: r.file }, ...shotAction] });
   else await toast(tabId, { tone: 'bad', title: hit.kind === 'video' ? "That's a protected video" : "The site won't give up this image",
     detail: r.screenshot ? 'Nothing was saved. You can save a screenshot of it instead.' : 'Nothing was saved.', actions: shotAction });
   return r;

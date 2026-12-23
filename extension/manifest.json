@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PointSave",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Point at any image, press Alt+S, get a PNG.",
   "minimum_chrome_version": "119",
   "permissions": ["downloads", "offscreen", "scripting", "storage", "contextMenus", "declarativeNetRequestWithHostAccess"],
