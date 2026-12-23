@@ -74,3 +74,7 @@ The tests expect Windows with Chrome and Edge in their usual folders. Set `SHARD
 After changing the code, press reload on the PointSave card, then refresh any open tabs.
 
 Found a picture it gets wrong? [Open an issue](https://github.com/MaxMil45/PointSave/issues) with the page link.
+
+## Licence
+
+[MIT](LICENSE). Use it, change it and share it, as long as you keep the licence notice.
