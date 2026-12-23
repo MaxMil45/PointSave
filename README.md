@@ -1,19 +1,57 @@
-# PointSave
+<p align="center"><img src="docs/banner.png" alt="PointSave: point at any picture, press Alt+S, get a real PNG"></p>
 
-Point at any image on a website, press **Alt+S**, and get a PNG in `Downloads\Saved Images`. Works in Edge and Chrome.
+<p align="center">
+  <a href="https://github.com/MaxMil45/PointSave/releases/latest"><img src="https://img.shields.io/github/v/release/MaxMil45/PointSave?label=download&color=1f5eff" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Chrome-119%2B-1f5eff" alt="Chrome 119 or newer">
+  <img src="https://img.shields.io/badge/Edge-119%2B-1f5eff" alt="Edge 119 or newer">
+  <img src="https://img.shields.io/badge/Manifest-V3-1f5eff" alt="Manifest V3">
+</p>
 
-It checks that the file is really an image and matches what is on screen before saving it, uses the largest matching version it can find, and never clicks the page. If the only copy is blurry or it can't be sure, it asks before saving.
+Saving a picture from a website often gets you a WebP, a tiny thumbnail, a web page, or an ad opening in a new tab. PointSave gets you the picture.
+
+Put the mouse on it and press **Alt+S**, or right-click and choose **Save image as PNG**. It goes straight to `Downloads\Saved Images`.
+
+![A picture saved at its full 2400 × 1600 size with one key press](docs/saved.png)
+
+## What it does
+
+- **Saves a PNG.** WebP, AVIF and JPG are converted at full size. PNGs are kept exactly as they are, and animations stay animated.
+- **Looks for the biggest version.** It tries the larger copies a page lists, and likely addresses for others.
+- **Checks before it saves.** The file is compared with what is on your screen. If they don't match, it asks.
+- **Reaches awkward pictures.** Backgrounds, pictures under invisible layers, ads inside frames, tilted pictures, and single icons from a sheet.
+- **Never clicks the page.** No ads opened, and no Save As box from PointSave.
+- **Tells you when it can't.** Blurry copies get a warning, and videos get a screenshot labelled as one.
+
+![A warning that the only copy is small and stretched, with a Save anyway button](docs/blurry.png)
 
 ## Install
 
-1. Open `edge://extensions` (or `chrome://extensions`) and turn on **Developer mode**.
-2. Click **Load unpacked** and choose the `extension` folder in this project.
+1. Download **PointSave.zip** from the [latest release](https://github.com/MaxMil45/PointSave/releases/latest) and unzip it somewhere you'll keep it.
+2. Open `chrome://extensions` or `edge://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the unzipped `PointSave` folder.
+4. Refresh any tabs that were already open.
 
-After changing the code, press the reload button on the PointSave card, then refresh any open tabs.
+Click the PointSave icon to change the shortcut or keep the site's original file type.
 
-If you are asked where to save every time, turn that off in the browser's Downloads settings (there is a button in the PointSave popup).
+> [!TIP]
+> Still asked where to save every time? That is a browser setting. The PointSave popup has a button that takes you to it.
 
-## Test
+## Privacy
+
+PointSave has no server, account or tracking. It only saves when you ask it to. The snapshot it uses for checking stays on your computer, and it only contacts the websites that host the pictures.
+
+It needs access to all sites because a picture can be on any of them.
+
+## How well it works
+
+| Test | Result |
+|---|---|
+| Built-in test pages, in both Chrome and Edge | 256 of 256 checks pass in each |
+| 200 pictures on 24 real websites | 176 saved, none of them the wrong picture |
+
+Most of the other 24 were playing a video or hidden behind a cookie notice, so PointSave asked or said it couldn't. [PLAN.md](PLAN.md) has the full results and known limits.
+
+## For developers
 
 ```
 cd test
@@ -23,9 +61,7 @@ node run.mjs                      # test pages, both browsers (about 8 minutes e
 node live.mjs edge results 8      # real websites, writes side-by-side pictures to results
 ```
 
-Set `SHARD=0/3`, `1/3`, `2/3` to split the live test across several browsers.
-
-## Files
+The tests expect Windows with Chrome and Edge in their usual folders. Set `SHARD=0/3`, `1/3`, `2/3` to split the live test across several browsers.
 
 | File | Job |
 |---|---|
@@ -35,4 +71,6 @@ Set `SHARD=0/3`, `1/3`, `2/3` to split the live test across several browsers.
 | `extension/larger.js` | Guesses where bigger copies live |
 | `extension/encoder.js` | Converts to PNG |
 
-See `PLAN.md` for the problems it solves and what is next.
+After changing the code, press reload on the PointSave card, then refresh any open tabs.
+
+Found a picture it gets wrong? [Open an issue](https://github.com/MaxMil45/PointSave/issues) with the page link.
