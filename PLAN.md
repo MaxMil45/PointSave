@@ -17,7 +17,7 @@
 
 ## Live test, 23 December 2026
 
-199 pictures on 25 real sites, in Chrome and Edge: 171 saved, 28 not saved automatically.
+199 pictures on 24 real sites, in Chrome and Edge: 171 saved, 28 not saved automatically.
 
 - 19 of the 28 had something else on screen: a cookie notice, a hover panel or a protected video.
 - 4 were small previews on wallpapers.com. Fixed afterwards: a rerun saved 12 of 12.
