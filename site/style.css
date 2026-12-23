@@ -71,6 +71,7 @@ header { border-bottom: 1px solid var(--line); }
 }
 .bar, nav, footer { gap: clamp(1.4rem, 3vw, 2.8rem); }
 .bar { min-height: 86px; }
+.bar, nav { flex-wrap: wrap; }
 .bar a, footer a { color: var(--ink); text-decoration: none; font-size: 1rem; }
 .bar a:hover, footer a:hover, .bar [aria-current] { color: var(--blue); }
 .bar .brand { font-size: 1.65rem; }
@@ -187,7 +188,7 @@ kbd {
   inset: 55% auto auto 65%;
   font-weight: 700;
   color: var(--ink);
-  font-size: clamp(1.3rem, 2.25vw, 2rem);
+  font-size: min(2.25vw, 2rem);
   pointer-events: none;
   filter: drop-shadow(0 4px 3px #00122766);
 }
@@ -324,7 +325,7 @@ table {
   margin-block: 2.25rem;
   text-align: left;
 }
-th, td { padding: 1.15rem 1.45rem; vertical-align: top; border-bottom: 1px solid var(--line); }
+th, td { padding: 1.15rem 1.45rem; vertical-align: top; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
 th:first-child { width: 20%; padding-left: 0; }
 thead th:last-child { color: var(--blue); }
 tr > :last-child { width: 40%; background: var(--tint); }
@@ -383,7 +384,7 @@ footer .brand { font-size: 1.25rem; }
   .actions { margin-top: 1.2rem; }
   .licence { margin-top: .7rem; }
   .demo { margin-top: 1.6rem; padding-top: 12%; }
-  .pointer { font-size: clamp(1rem, 5vw, 1.6rem); }
+  .pointer { font-size: min(5vw, 1.6rem); }
   .prints::before, .prints::after { border-width: 4px; border-radius: 7px; }
   .controls:not([hidden]) { flex-direction: row; flex-wrap: wrap; justify-content: center; margin-top: 12%; }
   .result:not(:empty) { right: -7%; max-width: 114%; gap: .6em; padding: .65em; }
@@ -393,7 +394,7 @@ footer .brand { font-size: 1.25rem; }
   .gallery label { padding-inline: .7rem; }
   .gallery figcaption { font-size: 1rem; }
   table, thead, tbody, tr { display: block; }
-  tr { display: grid; grid-template-columns: 1fr 1fr; }
+  tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   th:first-child { width: 100%; grid-column: 1/-1; border: none; }
   thead th:first-child { display: none; }
   thead th, tr > :last-child { width: auto; }
