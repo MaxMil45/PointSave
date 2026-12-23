@@ -1,0 +1,212 @@
+importScripts('larger.js');
+const FOLDER = 'Saved Images';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+chrome.runtime.onInstalled.addListener(async () => {
+  await chrome.contextMenus.removeAll();
+  chrome.contextMenus.create({ id: 'save', title: 'Save image as PNG', contexts: ['page', 'frame', 'link', 'image', 'video', 'audio', 'selection', 'editable'] }, () => void chrome.runtime.lastError);
+  // Make it work in tabs that were already open.
+  for (const tab of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] }))
+    chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['content.js'] }).catch(() => {});
+});
+chrome.commands.onCommand.addListener((name, tab) => { if (name === 'save-image' && tab) saveFromTab(tab); });
+chrome.contextMenus.onClicked.addListener((_info, tab) => { if (tab) saveFromTab(tab, true); });
+chrome.runtime.onMessage.addListener((m, sender) => {
+  if (m.to === 'background' && m.op === 'store' && sender.tab && m.file?.url?.startsWith(`blob:${location.origin}/`)) store(sender.tab.id, m.file);
+});
+
+const call = async (tabId, frameId, method, ...args) => (await chrome.scripting.executeScript({
+  target: { tabId, frameIds: [frameId] }, args: [method, args],
+  func: (method, args) => globalThis.__imageSaver?.[method](...args)
+}))[0]?.result;
+const toast = (tabId, data) => call(tabId, 0, 'toast', data).catch(() => {});
+
+let starting;
+async function offscreen(message) {
+  // The page counts as present before it is ready to listen, so wait for a start already under way.
+  if (starting || !await chrome.offscreen.hasDocument())
+    await (starting ||= chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['BLOBS'], justification: 'Convert images to PNG' })
+      .finally(() => { starting = null; }));
+  return chrome.runtime.sendMessage({ to: 'offscreen', ...message });
+}
+
+async function snapshot(windowId) {
+  for (let i = 0; i < 3; i++) {
+    try { return await chrome.tabs.captureVisibleTab(windowId, { format: 'png' }); } catch { await sleep(600); }
+  }
+  return null;
+}
+
+// Many sites refuse images unless the request names the page it came from.
+let ruleId = 0;
+async function withReferrer(page, urls, work) {
+  const domains = [...new Set(urls.filter(u => /^https?:/.test(u)).map(u => new URL(u).hostname))];
+  if (!domains.length || !/^https?:/.test(page)) return work();
+  const id = ruleId = ruleId % 1000 + 1;
+  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id], addRules: [{
+    id, condition: { requestDomains: domains, initiatorDomains: [chrome.runtime.id], resourceTypes: ['xmlhttprequest'] },
+    action: { type: 'modifyHeaders', requestHeaders: [{ header: 'referer', operation: 'set', value: new URL(page).origin + '/' }] }
+  }] }).catch(e => console.warn('PointSave referrer:', e));
+  try { return await work(); }
+  finally { chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id] }).catch(() => {}); }
+}
+
+// Holding or double-tapping the shortcut must not save the same picture twice.
+const busy = new Set();
+async function saveFromTab(tab, useMenu = false) {
+  if (busy.has(tab.id)) return { status: 'busy' };
+  busy.add(tab.id);
+  try {
+    chrome.action.setBadgeText({ text: '', tabId: tab.id }).catch(() => {});
+    chrome.action.setTitle({ title: 'PointSave', tabId: tab.id }).catch(() => {});
+    return await run(tab, useMenu);
+  } catch (e) {
+    console.warn('PointSave:', e);
+    chrome.action.setBadgeText({ text: '!', tabId: tab.id }).catch(() => {});
+    chrome.action.setTitle({ title: "PointSave can't work on this page", tabId: tab.id }).catch(() => {});
+    await toast(tab.id, { tone: 'bad', title: "Couldn't save that image", detail: 'Something went wrong on this page. Nothing was saved.' });
+    return { status: 'error', error: String(e) };
+  } finally { busy.delete(tab.id); }
+}
+
+const everyFrame = (tabId, method, code) => chrome.scripting.executeScript({ target: { tabId, allFrames: true }, args: [method, code],
+  func: (method, code) => globalThis.__imageSaver?.[method](code) });
+
+// Hands a position from one frame to another, and returns where it arrived.
+async function handOver(tabId, frameId, method, ...args) {
+  const code = crypto.randomUUID();
+  await everyFrame(tabId, 'arm', code);
+  await call(tabId, frameId, method, code, ...args);
+  for (let i = 0; i < 5; i++) {
+    const found = (await everyFrame(tabId, 'passedOn', code)).find(f => f.result);
+    if (found) return { frameId: found.frameId, point: found.result };
+    await sleep(40);
+  }
+  return null;
+}
+
+// Every picture that could be the one pointed at, looking inside frames as they come up.
+async function lookAt(tabId, frameId, point, depth = 0) {
+  const out = [];
+  for (const hit of await call(tabId, frameId, 'find', point) || []) {
+    if (hit.frame === undefined) { out.push({ ...hit, frameId }); continue; }
+    const next = depth < 5 && await handOver(tabId, frameId, 'passDown', hit.frame);
+    if (next) out.push(...await lookAt(tabId, next.frameId, next.point, depth + 1));
+  }
+  return out;
+}
+
+async function noImage(tabId) {
+  await toast(tabId, { tone: 'warn', title: 'No image there', detail: 'Put the mouse right on the picture and try again.' });
+  return { status: 'none' };
+}
+
+async function run(tab, useMenu) {
+  const tabId = tab.id;
+  await call(tabId, 0, 'hideToast');
+  const frames = (await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true }, args: [useMenu], func: m => globalThis.__imageSaver?.pointer(m)
+  })).filter(f => f.result);
+  const top = frames.find(f => f.frameId === 0)?.result;
+  // The frame that saw the mouse most recently is the one being pointed at.
+  const at = frames.filter(f => f.result.p).sort((a, b) => b.result.p.t - a.result.p.t)[0];
+  if (!at) {
+    await toast(tabId, { tone: 'warn', title: 'Move the mouse over the image first', detail: 'Then press the shortcut again.' });
+    return { status: 'no-pointer' };
+  }
+  // Where each frame sits in the snapshot. The mouse may never have touched the main page, so ask the frames.
+  const places = new Map([[0, { x: 0, y: 0, k: 1 }]]);
+  const placeOf = async id => {
+    if (!places.has(id)) places.set(id, (await handOver(tabId, id, 'passUp'))?.point || null);
+    return places.get(id);
+  };
+  const search = async () => {
+    const hits = await lookAt(tabId, at.frameId, at.result.p);
+    if (hits.length || at.frameId === 0) return hits;
+    // An empty frame can lie over a picture on the main page.
+    const place = await placeOf(at.frameId), { x, y } = at.result.p;
+    return place ? lookAt(tabId, 0, { x: place.x + x * place.k, y: place.y + y * place.k }) : [];
+  };
+  const look = () => Promise.all([search(), snapshot(tab.windowId)]);
+  const [hits, shot] = await look();
+  if (!hits.length) return noImage(tabId);
+
+  const { format } = await chrome.storage.local.get({ format: 'png' });
+  // blob: addresses only exist inside their own page.
+  const readInPage = async (hit, urls) => (await Promise.all(urls.map(u => call(tabId, hit.frameId, 'read', u)))).filter(Boolean);
+  const isBlob = u => u.startsWith('blob:');
+  const attempt = async (hit, shot, only) => {
+    const urls = only || [...await readInPage(hit, hit.urls.filter(isBlob)), ...hit.urls.filter(u => !isBlob(u))].slice(0, 8);
+    const guesses = only ? [] : larger(urls.find(u => /^https?:/.test(u))).filter(u => !urls.includes(u));
+    const job = { ...hit, urls, guesses, title: hit.title || tab.title, shot, offset: await placeOf(hit.frameId), viewWidth: top?.width, format };
+    return withReferrer(/^https?:/.test(hit.page) ? hit.page : tab.url, [...urls, ...guesses], () => offscreen({ op: 'process', job }));
+  };
+
+  const slow = setTimeout(() => toast(tabId, { tone: 'busy', title: 'Getting the image…' }), 700);
+  let r = null, hit = null;
+  try {
+    for (const h of hits) {
+      const next = await attempt(h, shot);
+      // Guesses that aren't visible on screen really were covered.
+      if (h.guess && !['ok', 'low'].includes(next.status)) continue;
+      const rank = s => ['none', 'unsure', 'low', 'ok'].indexOf(s);
+      if (!r || rank(next.status) > rank(r.status)) { r = next; hit = h; }
+      if (r.status === 'ok') break;
+    }
+    if (!r) { clearTimeout(slow); return await noImage(tabId); }
+    if (r.status === 'unsure') {
+      // The page may have been moving or still drawing. Look once more before giving up.
+      clearTimeout(slow);
+      await call(tabId, 0, 'hideToast'); await sleep(600);
+      places.clear(); places.set(0, { x: 0, y: 0, k: 1 });
+      const [hits2, shot2] = await look();
+      const hit2 = hits2.find(h => h.urls[0] === hit.urls[0]);
+      if (hit2) {
+        const r2 = await attempt(hit2, shot2);
+        if (r2.status !== 'none') r = r2;
+      }
+    }
+    if (r.status === 'none' || r.status === 'unsure') {
+      const again = await readInPage(hit, hit.urls.filter(u => /^https?:/.test(u)).slice(0, 1));
+      if (again.length) {
+        const r2 = await attempt(hit, shot, again);
+        if (r2.status !== 'none' && (r.status === 'none' || r2.status !== 'unsure')) r = r2;
+      }
+    }
+  } finally { clearTimeout(slow); }
+
+  const size = r.file && `${r.file.w} × ${r.file.h}`;
+  const shotAction = r.screenshot ? [{ label: 'Save screenshot', file: r.screenshot }] : [];
+  if (r.status === 'ok') return { ...r, ...await store(tabId, r.file) };
+  if (r.status === 'low') await toast(tabId, { tone: 'warn', title: 'Low quality. Save anyway?', thumb: r.file.thumb,
+    detail: r.soft ? `It's ${size}, but looks like a smaller picture that was stretched. No sharper version was found.`
+      : `Only ${size}, stretched to fill a bigger space. No bigger version was found.`, actions: [{ label: 'Save anyway', file: r.file }] });
+  else if (r.status === 'unsure') await toast(tabId, { tone: 'warn', title: "Couldn't confirm. Not saved", thumb: r.file.thumb,
+    detail: `This may not be the picture you pointed at (${size}).`, actions: [{ label: 'Save this one', file: r.file }, ...shotAction] });
+  else await toast(tabId, { tone: 'bad', title: hit.kind === 'video' ? "That's a protected video" : "The site won't give up this image",
+    detail: r.screenshot ? 'Nothing was saved. You can save a screenshot of it instead.' : 'Nothing was saved.', actions: shotAction });
+  return r;
+}
+
+async function store(tabId, file) {
+  try {
+    const id = await chrome.downloads.download({ url: file.url, filename: `${FOLDER}/${file.name}`, conflictAction: 'uniquify', saveAs: false });
+    let item;
+    for (let i = 0; i < 600; i++) {
+      [item] = await chrome.downloads.search({ id });
+      if (!item || item.state !== 'in_progress') break;
+      await sleep(50);
+    }
+    if (item?.state !== 'complete' || item.fileSize !== file.bytes) throw new Error(item?.error || 'incomplete');
+    const small = !file.screenshot && Math.max(file.w, file.h) < 400;
+    await toast(tabId, { tone: 'good', title: file.screenshot ? 'Screenshot saved' : 'Saved', thumb: file.thumb,
+      detail: `${item.filename.split(/[\\/]/).pop()} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}` });
+    return { path: item.filename };
+  } catch (e) {
+    // The browser's own setting wins over ours, so all we can do is point at it.
+    const asked = /USER_CANCELED/.test(e);
+    await toast(tabId, asked ? { tone: 'warn', title: 'Not saved', detail: 'The save was cancelled. If your browser asks where to save every time, turn that off: click the PointSave icon, then Download settings.' }
+      : { tone: 'bad', title: "The file didn't save", detail: String(e.message || e) });
+    return { status: 'error', error: String(e) };
+  }
+}

@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>PointSave</title>
+<style>
+:root{color-scheme:light dark}body{width:270px;margin:0;padding:16px;font:14px/1.45 "Segoe UI",sans-serif}
+h1{font-size:16px;margin:0 0 8px}p{margin:0 0 12px}kbd{padding:1px 6px;border:1px solid #8888;border-radius:4px;font:inherit;font-weight:600}
+label{display:block;margin:6px 0}button{margin-top:10px;padding:6px 10px;font:inherit;cursor:pointer}
+</style>
+<h1>PointSave</h1>
+<p>Point at a picture and press <kbd id="key">Alt+S</kbd>, or right-click it and choose <b>Save image as PNG</b>.</p>
+<label><input type="radio" name="format" value="png"> Always save as PNG</label>
+<label><input type="radio" name="format" value="original"> Keep the site's original file</label>
+<button id="folder">Open Downloads</button> <button id="keys">Change shortcut</button> <button id="settings">Download settings</button>
+<p style="margin:12px 0 0;opacity:.75;font-size:13px">Asked where to save every time? Turn that off in Download settings.</p>
+<script src="popup.js"></script></html>

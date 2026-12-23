@@ -1,0 +1,298 @@
+// Downloads candidates, checks them against the screen, converts to PNG.
+chrome.runtime.onMessage.addListener((m, _sender, reply) => {
+  if (m.to !== 'offscreen') return;
+  processJob(m.job).then(reply, e => { console.error(e); reply({ status: 'none', error: String(e?.stack || e) }); });
+  return true;
+});
+
+const N = 48, BLOCK = 8;
+const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+
+// Trust the bytes, never the file name or the server's label.
+function sniff(b) {
+  const s = (a, n) => String.fromCharCode(...b.subarray(a, a + n));
+  if (b[0] === 0x89 && s(1, 3) === 'PNG') return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8) return 'jpg';
+  if (s(0, 4) === 'GIF8') return 'gif';
+  if (s(0, 4) === 'RIFF' && s(8, 4) === 'WEBP') return 'webp';
+  if (s(4, 4) === 'ftyp' && /avi[fs]/.test(s(8, 24))) return 'avif';
+  if (s(0, 2) === 'BM') return 'bmp';
+  if (b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] === 0) return 'ico';
+  const text = new TextDecoder().decode(b.subarray(0, 65536)).trimStart();
+  return /^(<\?xml|<!--|<!doctype svg|<svg)/i.test(text) && /<svg[\s>]/i.test(text) ? 'svg' : null;
+}
+
+// Animations: the screen may show any frame, so keep a spread of them to compare with.
+async function sampleFrames(bytes, type) {
+  try {
+    const d = new ImageDecoder({ data: bytes, type });
+    await d.tracks.ready; await d.completed;
+    const n = d.tracks.selectedTrack.frameCount, out = [];
+    if (n > 1) for (let i = 0; i < n; i += Math.ceil(n / 16)) out.push((await d.decode({ frameIndex: i })).image);
+    d.close();
+    return out;
+  } catch (e) { console.warn('PointSave frames:', e); return []; }
+}
+
+async function load(url, failed, wait = 20000) {
+  try {
+    const res = await fetch(url, { credentials: 'include', cache: 'force-cache', signal: AbortSignal.timeout(wait),
+      headers: /^http/.test(url) ? { Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8' } : {} });
+    if (!res.ok) { failed.set(url.slice(0, 200), res.status); return null; }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const type = sniff(bytes);
+    if (!type) return null; // a web page, or anything else that is not an image
+    const mime = { jpg: 'image/jpeg', svg: 'image/svg+xml', ico: 'image/x-icon' }[type] || `image/${type}`;
+    const blob = new Blob([bytes], { type: mime });
+    if (type === 'svg') {
+      const img = new Image(); img.src = URL.createObjectURL(blob); await img.decode();
+      const w = img.naturalWidth || 300, h = img.naturalHeight || 150, k = Math.max(1, 2048 / Math.max(w, h));
+      const c = canvas(Math.round(w * k), Math.round(h * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      return { blob, type, pic: c, w: c.width, h: c.height };
+    }
+    const pic = await createImageBitmap(blob);
+    if (pic.width <= 2 && pic.height <= 2) return null; // an invisible spacer, or a stand-in for a picture not loaded yet
+    const frames = ['gif', 'webp', 'png', 'avif'].includes(type) ? await sampleFrames(bytes, mime) : [];
+    return { blob, type, pic, w: pic.width, h: pic.height, animated: frames.length > 0, frames };
+  } catch (e) { failed.set(url.slice(0, 200), String(e)); return null; }
+}
+
+// Where the browser draws the whole image, given its box and CSS sizing.
+function drawnRect(box, w, h, fit) {
+  let dw, dh;
+  const cover = Math.max(box.w / w, box.h / h), contain = Math.min(box.w / w, box.h / h);
+  const scale = s => { dw = w * s; dh = h * s; };
+  if (fit.size === 'cover') scale(cover);
+  else if (fit.size === 'contain') scale(contain);
+  else if (fit.size === 'scale-down') scale(Math.min(box.k, contain));
+  else if (fit.size === 'none') scale(box.k);
+  else if (fit.mode === 'img') { dw = box.w; dh = box.h; }
+  else {
+    const [a, b = 'auto'] = fit.size.split(' ');
+    const len = (v, full) => v === 'auto' ? null : v.endsWith('%') ? full * parseFloat(v) / 100 : parseFloat(v) * box.k;
+    dw = len(a, box.w); dh = len(b, box.h);
+    if (dw == null && dh == null) scale(box.k);
+    else { dw ??= dh * w / h; dh ??= dw * h / w; }
+  }
+  const [px = '50%', py = '50%'] = fit.pos.split(' ');
+  const place = (v, room) => v.endsWith('%') ? room * parseFloat(v) / 100 : (parseFloat(v) || 0) * box.k;
+  return { x: box.x + place(px, box.w - dw), y: box.y + place(py, box.h - dh), w: dw, h: dh };
+}
+
+const meet = (a, b) => {
+  const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
+  return { x, y, w: Math.min(a.x + a.w, b.x + b.w) - x, h: Math.min(a.y + a.h, b.y + b.h) - y };
+};
+
+// Fully see-through: a protective layer or an unused canvas, not the picture.
+function isClear(pic) {
+  const g = canvas(N, N).getContext('2d', { willReadFrequently: true });
+  g.drawImage(pic, 0, 0, N, N);
+  const d = g.getImageData(0, 0, N, N).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i]) return false;
+  return true;
+}
+
+// Is this file only a smaller picture stretched by this factor? Shrinks parts of it and stretches them back:
+// a stretched picture survives that almost unchanged, while real detail is lost.
+// Given the smaller file itself, stretches that instead, which is a surer test.
+// Returns how much is lost where the picture is busiest, or null if it is too plain to tell.
+const TILE = 96;
+function detailLost(pic, factor, smaller) {
+  if (pic.width < TILE * 1.5 || pic.height < TILE * 1.5) return null;
+  const s = Math.max(8, Math.round(TILE / factor)), tiles = [];
+  const small = canvas(s, s).getContext('2d'), read = () => canvas(TILE, TILE).getContext('2d', { willReadFrequently: true });
+  const light = g => { const d = g.getImageData(0, 0, TILE, TILE).data; return Array.from({ length: TILE * TILE }, (_, i) => 0.3 * d[4 * i] + 0.59 * d[4 * i + 1] + 0.11 * d[4 * i + 2]); };
+  small.imageSmoothingQuality = 'high';
+  const a = read(), b = read();
+  b.imageSmoothingQuality = 'high';
+  for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++) {
+    for (const g of [a, b, small]) { g.fillStyle = '#fff'; g.fillRect(0, 0, TILE, TILE); }
+    const left = Math.round((pic.width - TILE) * x / 6), top = Math.round((pic.height - TILE) * y / 6);
+    a.drawImage(pic, left, top, TILE, TILE, 0, 0, TILE, TILE);
+    if (smaller) {
+      const kx = smaller.width / pic.width, ky = smaller.height / pic.height;
+      b.drawImage(smaller, left * kx, top * ky, TILE * kx, TILE * ky, 0, 0, TILE, TILE);
+    } else {
+      small.drawImage(a.canvas, 0, 0, s, s);
+      b.drawImage(small.canvas, 0, 0, TILE, TILE);
+    }
+    const one = light(a), two = light(b), mean = one.reduce((p, v) => p + v) / one.length;
+    let spread = 0, lost = 0, n = 0;
+    for (let j = 6; j < TILE - 6; j++) for (let i = 6; i < TILE - 6; i++) { const k = j * TILE + i; spread += (one[k] - mean) ** 2; lost += (one[k] - two[k]) ** 2; n++; }
+    spread = Math.sqrt(spread / n); lost = Math.sqrt(lost / n);
+    if (spread > 8) tiles.push(lost / spread);
+  }
+  return tiles.length < 3 ? null : tiles.sort((p, q) => q - p)[Math.floor(tiles.length / 10)];
+}
+// Measured on 70 real photos and stretched copies of them: every photo scored above these limits.
+// Most copies stretched 3x or more score below; milder stretching often gets past.
+const STRETCHED = 0.045;
+
+function cells(pic, r, backdrop, flip) {
+  const c = canvas(N, N), g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = backdrop; g.fillRect(0, 0, N, N);
+  g.imageSmoothingQuality = 'high';
+  if (flip) { g.translate(flip.x ? N : 0, flip.y ? N : 0); g.scale(flip.x ? -1 : 1, flip.y ? -1 : 1); }
+  g.drawImage(pic, r.x, r.y, r.w, r.h, 0, 0, N, N);
+  return g.getImageData(0, 0, N, N).data;
+}
+
+// Same picture? Compares light and dark patterns overall, then block by block, because sites
+// draw shading, captions and buttons over part of a picture.
+function compare(a, b) {
+  const light = d => Array.from({ length: N * N }, (_, i) => 0.3 * d[4 * i] + 0.59 * d[4 * i + 1] + 0.11 * d[4 * i + 2]);
+  const la = light(a), lb = light(b), all = la.map((_, i) => i);
+  const stats = ids => {
+    let ma = 0, mb = 0, ab = 0, aa = 0, bb = 0;
+    for (const i of ids) { ma += la[i]; mb += lb[i]; }
+    ma /= ids.length; mb /= ids.length;
+    for (const i of ids) { const x = la[i] - ma, y = lb[i] - mb; ab += x * y; aa += x * x; bb += y * y; }
+    return { sa: Math.sqrt(aa / ids.length), sb: Math.sqrt(bb / ids.length), corr: ab / (Math.sqrt(aa * bb) || 1) };
+  };
+  let colour = 0;
+  for (let i = 0; i < a.length; i++) if (i % 4 < 3) colour += Math.abs(a[i] - b[i]);
+  colour /= N * N * 3;
+  const s = stats(all);
+  let detailed = 0, agree = 0;
+  for (let y = 0; y < N; y += BLOCK) for (let x = 0; x < N; x += BLOCK) {
+    const b = stats(all.filter(i => i % N >= x && i % N < x + BLOCK && i >= y * N && i < (y + BLOCK) * N));
+    if (Math.max(b.sa, b.sb) < 4) continue; // nothing to compare in a plain block
+    detailed++;
+    if (b.corr > 0.75) agree++;
+  }
+  return { corr: s.corr, colour, plain: s.sa < 6 && s.sb < 6, detailed, agree, share: detailed ? agree / detailed : 0 };
+}
+
+function same(a, b, strict) {
+  const s = compare(a, b), { detailed, share, colour } = s;
+  if (s.plain) return colour < 12;
+  if (strict) return s.corr > 0.93 && colour < 15 && (detailed < 6 || share > 0.45);
+  // Measured on real sites: wrong pictures scored 0.17 at most, right ones under captions about 0.3 and up.
+  // Mostly dark or plain pictures have little to go on, so they need a stronger match.
+  return detailed < 12 ? s.corr > 0.9 && colour < 40 && share > 0.5 : share > 0.5 || (share > 0.28 && s.agree >= 7);
+}
+
+function fileName(job, ext) {
+  const clean = s => (s || '').normalize('NFC').replace(/[\p{C}<>:"/\\|?*~%]/gu, ' ').replace(/\s+/g, ' ').trim().replace(/\.(png|jpe?g|webp|avif|gif|svg|bmp)( \(\d+×\d+\))?$/i, '').replace(/^(.{0,80}).*$/su, '$1').replace(/^[. ]+|[. ]+$/g, '');
+  let n = clean(job.name);
+  if (n.length < 3 || /^(image|photo|picture|img|thumbnail|logo|avatar|icon)$/i.test(n)) n = clean(job.title) || n;
+  if (n.length < 3 || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(n)) n = `image ${n}`.trim();
+  return `${n}.${ext}`;
+}
+
+function pack(blob, name, pic, extra) {
+  const url = URL.createObjectURL(blob);
+  setTimeout(() => URL.revokeObjectURL(url), 180000);
+  const k = Math.min(1, 112 / Math.max(pic.width, pic.height));
+  const t = canvas(Math.max(1, Math.round(pic.width * k)), Math.max(1, Math.round(pic.height * k)));
+  t.getContext('2d').drawImage(pic, 0, 0, t.width, t.height);
+  return { url, name, bytes: blob.size, w: pic.width, h: pic.height, thumb: t.toDataURL(), ...extra };
+}
+
+const encoder = new Worker('encoder.js'), waiting = new Map();
+let jobs = 0;
+encoder.onmessage = ({ data }) => { waiting.get(data.id)(data.blob); waiting.delete(data.id); };
+async function toPng(pic) {
+  const copy = await createImageBitmap(pic), id = ++jobs;
+  return new Promise(ok => { waiting.set(id, ok); encoder.postMessage({ id, pic: copy }, [copy]); });
+}
+
+async function output(job, c) {
+  let { blob, type } = c;
+  if (job.format === 'png' && type !== 'png' && !c.animated) {
+    const png = await toPng(c.pic);
+    if (png) { blob = png; type = 'png'; }
+  }
+  return pack(blob, fileName(job, type), c.pic, { animated: !!c.animated });
+}
+
+// The report says why each candidate was used or not. The tests read it; nothing is stored.
+async function processJob(job) {
+  const failed = new Map(), report = [], r = await choose(job, report, failed);
+  return { ...r, report: [...report, ...[...failed].map(([url, why]) => ({ url, why }))] };
+}
+
+function samePicture(first, c, whole, job) {
+  const target = first.w / first.h, shape = c.w / c.h, small = whole(first);
+  if (Math.abs(shape / target - 1) < 0.03) return same(small, whole(c), true);
+  // Search sites trim their previews. When the site itself names the original, look for the preview inside it.
+  if (!job.originals.includes(c.url)) return false;
+  const w = shape > target ? c.h * target : c.w, h = shape > target ? c.h : c.w / target;
+  if (w * h < c.w * c.h * 0.4) return false;
+  for (let i = 0; i <= 20; i++)
+    if (same(small, cells(c.pic, { x: (c.w - w) * i / 20, y: (c.h - h) * i / 20, w, h }, job.backdrop), true)) return true;
+  return false;
+}
+
+async function choose(job, report, failed) {
+  const shot = job.shot && await createImageBitmap(await (await fetch(job.shot)).blob());
+  const px = shot && job.offset && job.viewWidth ? shot.width / job.viewWidth : 0;
+  const o = job.offset, zoom = px * (o?.k || 1);
+  const onShot = r => meet({ x: r.x * zoom + o.x * px, y: r.y * zoom + o.y * px, w: r.w * zoom, h: r.h * zoom }, { x: 0, y: 0, w: shot.width, h: shot.height });
+  // Swaps between where things are on screen and where they would be if the picture weren't mirrored.
+  const { box, flip } = job;
+  const mirror = r => ({ ...r, x: flip.x ? 2 * box.x + box.w - r.x - r.w : r.x, y: flip.y ? 2 * box.y + box.h - r.y - r.h : r.y });
+
+  const get = wait => async u => { const c = await load(u, failed, wait); if (c) c.url = u; return c; };
+  const found = (await Promise.all([...job.urls.map(get(20000)), ...job.guesses.map(get(5000))])).filter(c => c && !isClear(c.pic));
+  // A guessed address proves nothing on its own: it is only ever compared with what the page itself uses.
+  if (found[0] && job.guesses.includes(found[0].url)) found.length = 0;
+  const first = found[0];
+  const whole = c => cells(c.pic, { x: 0, y: 0, w: c.w, h: c.h }, job.backdrop);
+  for (const c of found) {
+    c.drawn = drawnRect(job.box, c.w, c.h, job.fit);
+    const part = meet(c.drawn, mirror(job.clip));
+    if (px && part.w >= 12 && part.h >= 12) {
+      const seen = onShot(mirror(part));
+      if (seen.w >= 12 && seen.h >= 12) {
+        // Use exactly the area that is on the snapshot, mapped back onto the file.
+        const vis = mirror({ x: (seen.x - o.x * px) / zoom, y: (seen.y - o.y * px) / zoom, w: seen.w / zoom, h: seen.h / zoom });
+        const sx = c.w / c.drawn.w, sy = c.h / c.drawn.h;
+        const area = { x: (vis.x - c.drawn.x) * sx, y: (vis.y - c.drawn.y) * sy, w: vis.w * sx, h: vis.h * sy };
+        const onScreen = cells(shot, seen, '#fff');
+        c.score = compare(onScreen, cells(c.pic, area, job.backdrop, flip));
+        c.match = [c.pic, ...c.frames || []].some(p => same(onScreen, cells(p, area, job.backdrop, flip)));
+        // A plain area proves nothing about a picture that seems to be covered.
+        if (job.guess && c.score.plain) c.match = false;
+      }
+    }
+    // A bigger version must also be the same picture, same shape, as the one the page shows.
+    if (c !== first && first.match) {
+      c.strict = compare(whole(first), whole(c));
+      c.match = samePicture(first, c, whole, job);
+    }
+    report.push({ url: c.url.slice(0, 200), w: c.w, h: c.h, match: c.match, score: c.score, strict: c.strict });
+  }
+
+  for (const c of found) for (const f of c.frames || []) f.close();
+
+  // Only offered when the real file can't be saved.
+  const takeScreenshot = async () => {
+    if (!px) return null;
+    const r = onShot(job.clip);
+    if (r.w >= 12 && r.h >= 12) {
+      const c = canvas(Math.round(r.w), Math.round(r.h));
+      c.getContext('2d').drawImage(shot, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+      return pack(await toPng(c), fileName({ ...job, name: `Screenshot ${job.name || job.title}` }, 'png'), c, { screenshot: true });
+    }
+    return null;
+  };
+  if (!found.length) return { status: 'none', screenshot: await takeScreenshot() };
+  const matches = found.filter(c => c.match).sort((a, b) => b.w * b.h - a.w * a.h);
+  if (!matches.length) return job.guess ? { status: 'none' } : { status: 'unsure', file: await output(job, first), screenshot: await takeScreenshot() };
+  // A bigger file with nothing extra in it is just a stretched copy of a smaller one.
+  const lost = (c, factor, smaller) => c.type === 'svg' || c.animated ? null : detailLost(c.pic, factor, smaller);
+  let best = matches[0];
+  for (const c of matches.slice(1)) {
+    if (best.w < c.w * 1.3) continue;
+    const extra = Math.abs(best.w / best.h / (c.w / c.h) - 1) < 0.03 ? lost(best, 1, c.pic) : null;
+    if (extra !== null && extra < STRETCHED * Math.min(4, best.w / c.w)) best = c;
+  }
+  const detail = lost(best, 1.3), soft = detail !== null && detail < STRETCHED;
+  report.push({ chosen: best.url.slice(0, 200), detail });
+  const low = soft || (best.type !== 'svg' && best.w < best.drawn.w * (o?.k || 1) * 0.9);
+  return { status: low ? 'low' : 'ok', soft, file: await output(job, best) };
+}

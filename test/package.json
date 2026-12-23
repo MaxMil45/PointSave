@@ -1,0 +1,1 @@
+{"name":"image-saver-test","private":true,"type":"module","scripts":{"test":"node larger.test.mjs && node run.mjs"},"dependencies":{"puppeteer-core":"^26.3.0"}}

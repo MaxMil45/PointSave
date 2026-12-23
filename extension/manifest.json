@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "PointSave",
+  "version": "0.3.0",
+  "description": "Point at any image, press Alt+S, get a PNG.",
+  "minimum_chrome_version": "119",
+  "permissions": ["downloads", "offscreen", "scripting", "storage", "contextMenus", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{
+    "matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_start",
+    "all_frames": true, "match_about_blank": true, "match_origin_as_fallback": true
+  }],
+  "commands": { "save-image": { "suggested_key": { "default": "Alt+S" }, "description": "Save the image under the mouse" } },
+  "action": { "default_title": "PointSave", "default_popup": "popup.html" }
+}
