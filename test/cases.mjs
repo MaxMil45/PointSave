@@ -6,6 +6,10 @@ export const act={}, headers={
  cspsandbox:{'content-security-policy':"sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"},
  coep:{'cross-origin-embedder-policy':'require-corp','cross-origin-opener-policy':'same-origin'}
 };
+// Pages to load inside frames, served at /frame?i=name.
+export const frames={};
+// Standard ad sizes. Each is built five ways that ad networks use.
+const ADS=[[300,250],[728,90],[160,600],[320,50],[300,600],[970,250],[336,280],[250,250],[468,60],[970,90]];
 export const make=(at,A,B)=>{const P={},W={};
  const add=(n,h,w)=>{P[n]=h;W[n]=w;};
  const ok=(w,f)=>['ok','png',w,f], a=ok(600,'a.png'), b=ok(1200,'hero.png');
@@ -44,8 +48,8 @@ export const make=(at,A,B)=>{const P={},W={};
  add('bgcalc',`<div id=t data-px=.8 style="width:700px;height:240px;background:url(/a.png) right 20px center/auto 200px no-repeat #eef"></div>`,a);
  add('tiled',`<div id=t style="width:700px;height:440px;background:url(/a.png) 0 0/150px 100px"></div>`,a);
  add('tiledscroll',`<div id=t style="width:700px;height:2400px;background:url(/a.png) 0 0/150px 100px" data-fixed="300,300"></div><script>scrollTo(0,900)</script>`,a);
- add('sprite',`<div id=t style="width:100px;height:100px;background:url(/a.png) -200px -100px"></div>`,['unsure']);
- add('maskicon',`<div id=t style="width:80px;height:80px;background:#c00;mask:url(/logodark.png) center/contain no-repeat;-webkit-mask:url(/logodark.png) center/contain no-repeat"></div>`,['none']);
+ add('sprite',`<div id=t style="width:100px;height:100px;background:url(/a.png) -200px -100px"></div>`,ok(100));
+ add('maskicon',`<div id=t style="width:80px;height:80px;background:#c00;mask:url(/logodark.png) center/contain no-repeat;-webkit-mask:url(/logodark.png) center/contain no-repeat"></div>`,ok(500));
  add('pseudohalf',`<style>#t{${box}width:600px}#t::before{content:"";position:absolute;right:0;top:0;width:50%;height:100%;background:url(/a.png) center/cover}</style><div id=t data-px=.75></div>`,a);
  add('pseudodim',`<style>#t{${box}}#t::before{content:"";position:absolute;inset:0;background:url(/a.png) center/cover;opacity:.4}</style><div id=t></div>`,a);
  // maps, frames, zoom
@@ -108,9 +112,9 @@ export const make=(at,A,B)=>{const P={},W={};
 
  add('carousel2',`<div style="${box}overflow:hidden"><div style="display:flex;transform:translateX(-240px)"><img id=t data-px=.9 src="/hero.png" width=300 height=200><img src="/a.png" width=300 height=200></div></div>`,b);
  add('swiperstack',`<div id=t style="${box}">${img('/hero.png',abs)}${img('/a.png',abs+'z-index:2')}</div>`,a);
- add('sticky80',`<header style="position:fixed;z-index:2;top:0;left:0;right:0;height:180px;background:#fff"><b>My site</b> Menu</header>${at('/a.png','data-py=.95')}`,['unsure']);
- add('sprite2',`<a id=t style="display:block;width:48px;height:48px;background:url(/sheet.png) -144px -48px no-repeat"></a>`,['unsure']);
- add('sprite24',`<a id=t style="display:block;width:24px;height:24px;background:url(/sheet.png) -72px -24px/192px 96px no-repeat"></a>`,['unsure']);
+ add('sticky80',`<header style="position:fixed;z-index:2;top:0;left:0;right:0;height:180px;background:#fff"><b>My site</b> Menu</header>${at('/a.png','data-py=.95')}`,a);
+ add('sprite2',`<a id=t style="display:block;width:48px;height:48px;background:url(/sheet.png) -144px -48px no-repeat"></a>`,ok(48));
+ add('sprite24',`<a id=t style="display:block;width:24px;height:24px;background:url(/sheet.png) -72px -24px/192px 96px no-repeat"></a>`,ok(48));
  add('avataroverlay',`<div style="${box}"><div style="${abs}background:url(/hero.png) center/cover"></div><img id=t src="/square.png" style="position:absolute;left:10px;bottom:10px;width:32px;height:32px;border-radius:50%"></div>`,ok(500,'square.png'));
  add('navlogo',`<header style="${hero}background:linear-gradient(#0006,#0006),url(/hero.png) center/cover"><a href="/clicked"><img id=t src="/logo.png" style="position:absolute;left:30px;top:20px;width:120px;height:36px"></a></header>`,ok(500,'logo.png'));
  add('navlogosvg',`<header style="${hero}background:url(/hero.png) center/cover"><img id=t src="/v.svg" style="position:absolute;left:30px;top:20px;height:32px"></header>`,ok(2048));
@@ -122,10 +126,41 @@ export const make=(at,A,B)=>{const P={},W={};
  add('bodybgscroll',`<style>body{margin:0;background:url(/hero.png) center/cover no-repeat;min-height:100vh}</style><h1>Hi</h1><i id=t style="position:fixed;left:300px;top:350px;width:200px;height:100px;pointer-events:none"></i>`,b);
  add('invertpageonly',`<style>html{filter:invert(1);background:#fff}</style>${at('/a.png')}`,a);
  add('lightboxbackdrop',`<img src="/hero.png" width=900 height=600><div style="position:fixed;inset:0;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center"><img src="/a.png" width=300></div><i id=t style="position:fixed;left:40px;top:60px;width:100px;height:100px;pointer-events:none"></i>`,b);
+ ADS.forEach(([w,h],i)=>{
+  const file=`ad${i}.png`, pic=`<img src="/${file}" width=${w} height=${h} style="display:block">`, name=k=>`ad${w}x${h}${k}`;
+  const frame=(host,id,extra='')=>`<iframe src="${host}/frame?i=${id}" width=${w} height=${h} scrolling=no frameborder=0 style="border:0;display:block" ${extra}></iframe>`;
+  const slot=(inner,css='')=>`<div id=t style="position:relative;width:${w}px;height:${h}px;${css}">${inner}</div>`, body='<!doctype html><body style="margin:0;overflow:hidden">';
+  const choices='<div style="position:absolute;top:0;right:0;width:15px;height:15px;background:#fff9;z-index:9"></div>', pixel='<img src="/clear.png" width=1 height=1 style="position:absolute;opacity:0"><iframe width=0 height=0 style="display:none"></iframe>';
+  const layer='<a href="/clicked" target="_blank" style="position:absolute;inset:0;z-index:5"></a>', want=['ok','png',w*2,file];
+  // written into a same-site frame
+  add(name('plain'),slot(`<iframe width=${w} height=${h} scrolling=no style="border:0" srcdoc='${body}<a href="/clicked">${pic}</a>${pixel}'></iframe>`),want);
+  // a frame from another site inside a frame from another site
+  frames[name('in')]=`${body}<a href="/clicked" target="_blank">${pic}</a>${choices}${pixel}`;
+  frames[name('safe')]=`${body}<div>${frame(A,name('in'),'sandbox="allow-scripts allow-popups allow-same-origin"')}</div>`;
+  add(name('nested'),slot(frame(B,name('safe'))),want);
+  // a background picture under click layers, inside the frame and over it
+  frames[name('bg')]=`${body}<div style="position:relative;width:${w}px;height:${h}px;background:url(/${file}) center/100% 100%">${layer}${choices}</div>`;
+  add(name('layers'),slot(frame(B,name('bg'))+layer),want);
+  // fades in late, with a line of text and a close button on top
+  frames[name('late')]=`${body}<style>@keyframes f{from{opacity:0}}</style><div id=b style="position:relative;width:${w}px;height:${h}px"></div><script>setTimeout(()=>{b.innerHTML=\`<div style="animation:f .3s">${pic}</div>${layer}<div style="position:absolute;left:4px;top:2px;font:bold 12px Arial;color:#fff">Shop now</div>${choices}\`},150)</script>`;
+  add(name('late'),slot(frame(B,name('late'))),want);
+  // shrunk to fit, stuck to the bottom of the window
+  add(name('anchor'),`<div style="height:2000px">An article</div><div style="position:fixed;bottom:0;left:0;right:0;background:#f5f5f5;box-shadow:0 0 5px #0005">${slot(frame(B,name('safe')),`margin:0 auto;transform:scale(.8);transform-origin:50% 100%`)}</div>`,want);
+ });
+ // turned, moving and partly covered
+ for (const d of [8, -30, 90, 180]) add('turned' + d, `<div style="padding:90px">${at('/a.png', 'style="transform:rotate(' + d + 'deg)"')}</div>`, a);
+ add('turnedcard', `<div style="padding:60px"><div style="transform:rotate(-5deg);width:320px;padding:10px;border:1px solid #ccc"><img id=t src="/a.png" style="width:320px;height:240px;object-fit:cover;border:6px solid #fff"></div></div>`, a);
+ add('turnedbg', '<div style="padding:90px"><div id=t style="width:300px;height:200px;rotate:12deg;background:url(/a.png) center/cover"></div></div>', a);
+ add('skewed', `<div style="padding:60px">${at('/a.png', 'style="transform:skewX(-12deg)"')}</div>`, a);
+ add('turnedwrong', `<div style="padding:90px">${at('/rotating', 'style="transform:rotate(10deg)"')}</div>`, ['unsure']);
+ add('panelover', `<div style="${box}">${img('/a.png', abs)}<div style="position:absolute;left:0;top:0;width:78%;height:100%;background:#fff">A long description of this picture</div></div><i id=t style="position:absolute;left:265px;top:60px;width:50px;height:100px;pointer-events:none"></i>`, a);
+ add('coveredrotating', `<header style="position:fixed;z-index:2;top:0;left:0;right:0;height:150px;background:#fff">Menu</header>${at('/rotating', 'data-py=.85')}`, ['unsure']);
+ add('moving', `<style>@keyframes m{to{transform:translateX(1400px)}}</style><div style="width:900px;overflow:hidden"><img src="/a.png" width=600 height=400 style="animation:m 6s linear infinite"></div><i id=t style="position:fixed;left:440px;top:120px;width:60px;height:60px;pointer-events:none"></i>`, a);
+ add('maskicon24', '<a id=t style="display:block;width:28px;height:28px;background:#06c;mask:url(/logodark.png) center/cover no-repeat"></a>', ok(500));
  add('svgdoc','',ok(2048));
  return {pages:P,want:W};};
 
-export const drawn=async(page,exe)=>{const o=await page.evaluate(async()=>{
+export const drawn=async(page,exe)=>{const o=await page.evaluate(async ADS=>{
  const R={};const C=(w,h,cs)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return [c,c.getContext('2d',cs?{colorSpace:cs}:undefined)]};
  const out=(n,c,t='image/png',q=.9)=>{R[n]=c.toDataURL(t,q).split(',')[1]};
  let s=5;const r=()=>(s=s*16807%2147483647)/2147483647;
@@ -151,7 +186,12 @@ export const drawn=async(page,exe)=>{const o=await page.evaluate(async()=>{
  {const[c,g]=C(290,290);g.fillStyle='#fff';g.fillRect(0,0,290,290);g.fillStyle='#000';for(let y=0;y<25;y++)for(let x=0;x<25;x++)if(r()<.5)g.fillRect(20+x*10,20+y*10,10,10);out('qr.png',c)}
  {const[c,g]=C(1000,600);g.fillStyle='#fff';g.fillRect(0,0,1000,600);g.fillStyle='#222';g.font='20px Arial';for(let y=0;y<22;y++)g.fillText('The quick brown fox jumps over the lazy dog and runs away '.slice(0,20+Math.floor(r()*38)),40,50+y*25);out('text.png',c)}
  for(const k of [0,1]){const[c,g]=C(120,80);g.fillStyle=k?'#c00':'#06c';g.fillRect(0,0,120,80);g.fillStyle='#fff';g.fillRect(20+k*30,20,40,40);g.fillStyle='#fc0';g.fillRect(70,50,30,20);out('f'+k,c)}
- return R;});
+ // Ads: a flat brand colour, a headline, a product and a button.
+ ADS.forEach(([w,h],i)=>{const[c,g]=C(w*2,h*2),m=Math.min(w,h)*2;g.fillStyle=`hsl(${i*36} 65% 32%)`;g.fillRect(0,0,w*2,h*2);
+  const x=w>h?w*2-m*.6:w,y=w>h?h:h*2-m*.6;for(let k=5;k;k--){g.fillStyle=`hsl(${i*36+k*50} 80% ${30+k*10}%)`;g.beginPath();g.arc(x,y,m*.08*k,0,7);g.fill()}
+  g.fillStyle='#fff';g.font=`bold ${m*.16}px Arial`;['Winter sale','Up to '+(i+2)*5+'% off'].forEach((s,k)=>g.fillText(s,m*.08,m*(.3+k*.2),w*2-m*.16));
+  g.fillStyle='#ffb300';g.fillRect(m*.08,m*.62,m*.5,m*.2);g.fillStyle='#111';g.font=`bold ${m*.11}px Arial`;g.fillText('Buy now',m*.12,m*.76);out('ad'+i+'.png',c)});
+ return R;},ADS);
  const F=Object.fromEntries(Object.entries(o).map(([k,v])=>[k,Buffer.from(v,'base64')]));
  const tiff=Buffer.from('4578696600004d4d002a00000008000101120003000000010006000000000000','hex');
  const app=Buffer.concat([Buffer.from([0xff,0xe1,0,tiff.length+2]),tiff]);

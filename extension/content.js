@@ -3,9 +3,11 @@
   if (globalThis.__imageSaver) return;
   let last = null, menu = null, toastHost = null;
 
-  const note = e => ({ t: Date.now(), x: e.clientX, y: e.clientY, sx: e.screenX, sy: e.screenY });
+  const note = e => ({ t: Date.now(), fine: performance.timeOrigin + e.timeStamp, x: e.clientX, y: e.clientY, sx: e.screenX, sy: e.screenY });
   for (const type of ['pointermove', 'pointerover', 'pointerdown'])
     window.addEventListener(type, e => { if (e.isTrusted) last = note(e); }, { capture: true, passive: true });
+  // The mouse went into a frame, or out of this one.
+  window.addEventListener('pointerout', e => { if (e.isTrusted && last && (!e.relatedTarget || e.relatedTarget instanceof HTMLIFrameElement)) last.out = true; }, { capture: true, passive: true });
   window.addEventListener('contextmenu', e => { if (e.isTrusted) menu = last = note(e); }, { capture: true, passive: true });
 
   const shadowOf = el => {
@@ -150,15 +152,19 @@
   }
 
   // Mirrored pictures must be compared mirrored. The saved file stays the normal way round.
+  // Turned ones too: the snapshot gets turned back.
   function mirrored(el) {
     let m = new DOMMatrix();
     for (let p = el; p; p = outer(p)) if (p instanceof Element) {
       const s = getComputedStyle(p);
       if (s.scale && s.scale !== 'none') { const [x, y = x] = s.scale.split(' ').map(Number); m = new DOMMatrix([x, 0, 0, y, 0, 0]).multiply(m); }
+      if (s.rotate && s.rotate !== 'none') m = new DOMMatrix().rotate(parseFloat(s.rotate.split(' ').pop())).multiply(m);
       if (s.transform !== 'none') { const t = new DOMMatrix(s.transform); m = new DOMMatrix([t.a, t.b, t.c, t.d, 0, 0]).multiply(m); }
     }
     const straight = Math.abs(m.b) + Math.abs(m.c) < 0.01;
-    return { x: straight && m.a < 0, y: straight && m.d < 0 };
+    const flip = { x: straight && m.a < 0, y: straight && m.d < 0 };
+    if (!straight && el.offsetWidth && Math.abs(m.a * m.d - m.b * m.c) > 0.01) flip.turn = { a: m.a, b: m.b, c: m.c, d: m.d };
+    return flip;
   }
 
   // A drawing made of page elements takes its colours and shared shapes from the page, so copy those in too.
@@ -212,6 +218,33 @@
     return odd;
   }
 
+  // The picture's box as it was before turning, measured from its middle, which turning leaves where it is.
+  function unturned(el, padding) {
+    const s = getComputedStyle(el), r = el.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+    const n = side => (parseFloat(s[`border${side}Width`]) || 0) + (padding ? parseFloat(s[`padding${side}`]) || 0 : 0);
+    return { cx: r.x + r.width / 2, cy: r.y + r.height / 2, box: { x: n('Left') - w / 2, y: n('Top') - h / 2, w: w - n('Left') - n('Right'), h: h - n('Top') - n('Bottom'), k: 1 } };
+  }
+
+  // Which parts of the picture nothing solid is lying over, as a grid. Lets a picture mostly hidden
+  // by a header or a panel be checked on the parts that do show.
+  const GRID = 16;
+  function uncovered(el, clip) {
+    const out = [];
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+      const stack = stackAt(document, clip.x + clip.w * (i + 0.5) / GRID, clip.y + clip.h * (j + 0.5) / GRID), at = stack.indexOf(el);
+      if (at < 0) { out.push(0); continue; }
+      out.push(stack.slice(0, at).every(e => {
+        if (inside(e, el)) return true;
+        if (/^(img|video|canvas|iframe|svg|object|embed)$/i.test(e.tagName)) return false;
+        if ([...e.childNodes].some(c => c.nodeType === 3 && c.data.trim())) return false; // words
+        const s = getComputedStyle(e);
+        return alpha(s.backgroundColor) < 0.05 && s.backgroundImage === 'none';
+      }) ? 1 : 0);
+    }
+    const n = out.reduce((a, b) => a + b);
+    return n > GRID * GRID * 0.04 && n < GRID * GRID ? out : null;
+  }
+
   // Everything this element shows, front to back.
   function describe(el) {
     const style = getComputedStyle(el);
@@ -256,6 +289,10 @@
         // A photo set inside a drawing, as many sites do for avatars and cut-out shapes.
         ...el.querySelectorAll('image').length === 1 ? [el.querySelector('image')].map(i => make('image', [abs(i.href.baseVal)], box, svgFit(i))) : []];
     }
+    // An icon drawn by cutting its shape out of a plain colour.
+    const cut = splitList(style.maskImage || '').map(cssUrls).find(u => u.length);
+    if (cut && !cssUrls(style.backgroundImage).length && alpha(style.backgroundColor) > 0.1)
+      return [{ ...make('image', cut, boxOf(el, false), { mode: 'bg', size: splitList(style.maskSize)[0], pos: splitList(style.maskPosition)[0] }), tint: style.backgroundColor }];
     const out = [], px = v => parseFloat(v) || 0;
     // Where a ::before or ::after sits. The browser doesn't say directly, so work it out from its styles.
     const layerBox = (s, last) => {
@@ -342,7 +379,8 @@
       }
       // Below a short page only <html> is under the pointer, but the body's background is still what shows.
       const bare = el === document.documentElement && document.body && !document.elementsFromPoint(p.x, p.y).includes(document.body);
-      const hits = [...describe(el), ...bare ? describe(document.body) : []].map(h => ({ ...h, el }));
+      // A turned picture also needs its box from before the turn. Sizes are worked out from that.
+      const hits = [...describe(el).map(h => h.flip.turn && !h.drawing ? { ...h, turn: { ...h.flip.turn, ...unturned(el, h.kind !== 'background' && !h.tint) } } : h), ...bare ? describe(document.body) : []].map(h => ({ ...h, el }));
       // Header logos and avatars are small, but they are still what is being pointed at.
       const isBig = ({ box: { w, h } }) => (w >= 40 && h >= 40) || (Math.min(w, h) >= 24 && (Math.max(w, h) >= 64 || el instanceof HTMLImageElement)), big = hits.filter(isBig);
       if (covered) { found.covered.push(...big.map(h => ({ ...h, guess: true }))); continue; }
@@ -368,7 +406,7 @@
     }
     list.length = Math.min(list.length, 6);
     below = list.map(h => h.frame && { el: h.el, ...h.frame });
-    return list.map(({ el, frame, ...h }, i) => frame ? { frame: i, guess: h.guess } : { ...h, title: document.title, page: location.href });
+    return list.map(({ el, frame, ...h }, i) => frame ? { frame: i, guess: h.guess } : { shows: h.guess ? null : uncovered(el, h.clip), ...h, title: document.title, page: location.href });
   }
 
   async function read(url) {

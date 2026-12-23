@@ -217,8 +217,20 @@ async function toPng(pic) {
   return new Promise(ok => { waiting.set(id, ok); encoder.postMessage({ id, pic: copy }, [copy]); });
 }
 
+// Cuts out one part, or fills the shape with the colour the page gives it.
+function redraw(pic, r, tint) {
+  const c = canvas(Math.max(1, Math.round(r.w)), Math.max(1, Math.round(r.h))), g = c.getContext('2d');
+  g.drawImage(pic, Math.round(r.x), Math.round(r.y), c.width, c.height, 0, 0, c.width, c.height);
+  if (tint) { g.globalCompositeOperation = 'source-in'; g.fillStyle = tint; g.fillRect(0, 0, c.width, c.height); }
+  return c;
+}
+
 async function output(job, c) {
   let { blob, type } = c;
+  if (job.tint) {
+    const pic = redraw(c.pic, { x: 0, y: 0, w: c.w, h: c.h }, job.tint);
+    return pack(await toPng(pic), fileName(job, 'png'), pic);
+  }
   if (job.format === 'png' && type !== 'png' && !c.animated) {
     const png = await toPng(c.pic);
     if (png) { blob = png; type = 'png'; }
@@ -250,9 +262,26 @@ async function choose(job, report, failed) {
   finally { for (const o of opened) for (const p of [o, ...o.frames || [], o.pic]) p?.close?.(); }
 }
 
+// Turns the snapshot back so a turned picture lies straight, and describes the picture as if it had never been turned.
+function straighten(job, shot, px) {
+  const { a, b, c, d, cx, cy, box } = job.turn, o = job.offset, k = o.k || 1;
+  const s = Math.min(px * k * Math.sqrt(Math.abs(a * d - b * c)), 2000 / Math.max(box.w, box.h));
+  const pic = canvas(Math.max(1, Math.round(box.w * s)), Math.max(1, Math.round(box.h * s))), g = pic.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  const m = new DOMMatrix().scale(s).translate(-box.x, -box.y).multiply(new DOMMatrix([a, b, c, d, 0, 0]).inverse()).translate(-cx, -cy).scale(1 / k).translate(-o.x, -o.y).scale(1 / px);
+  g.setTransform(m);
+  g.drawImage(shot, 0, 0);
+  const flat = { ...box, x: 0, y: 0 };
+  // Positions on the snapshot no longer apply, so a turned picture under something unconfirmed can't be checked.
+  return { shot: pic, px: s, job: { ...job, box: flat, clip: flat, offset: { x: 0, y: 0, k: 1 }, flip: { x: false, y: false }, shows: null, blocked: !!job.through?.length } };
+}
+
 async function pick(job, report, failed, opened) {
-  const shot = job.shot && await createImageBitmap(await (await fetch(job.shot)).blob());
-  const px = shot && job.offset && job.viewWidth ? shot.width / job.viewWidth : 0;
+  let shot = job.shot && await createImageBitmap(await (await fetch(job.shot)).blob());
+  if (shot) opened.push(shot);
+  let px = shot && job.offset && job.viewWidth ? shot.width / job.viewWidth : 0;
+  const flatShot = shot, flatJob = job, flatPx = px;
+  if (job.turn && px) ({ shot, px, job } = straighten(job, shot, px));
   const o = job.offset, zoom = px * (o?.k || 1);
   const onShot = r => meet({ x: r.x * zoom + o.x * px, y: r.y * zoom + o.y * px, w: r.w * zoom, h: r.h * zoom },
     o.clip ? meet({ x: o.clip.x * px, y: o.clip.y * px, w: o.clip.w * px, h: o.clip.h * px }, { x: 0, y: 0, w: shot.width, h: shot.height }) : { x: 0, y: 0, w: shot.width, h: shot.height });
@@ -261,7 +290,6 @@ async function pick(job, report, failed, opened) {
   const mirror = r => ({ ...r, x: flip.x ? 2 * box.x + box.w - r.x - r.w : r.x, y: flip.y ? 2 * box.y + box.h - r.y - r.h : r.y });
 
   const get = wait => async u => { const c = await load(u, failed, wait); if (c) { c.url = u; opened.push(c); } return c; };
-  if (shot) opened.push(shot);
   const all = (await Promise.all([...job.urls.map(get(20000)), ...job.guesses.map(get(5000))])).filter(Boolean);
   const found = all.filter(c => c.pic && !isClear(c.pic)), clear = all.length > 0 && !found.length;
   // A guessed address proves nothing on its own: it is only ever compared with what the page itself uses.
@@ -283,10 +311,31 @@ async function pick(job, report, failed, opened) {
         for (let i = 3; i < mask.length; i += 4) if (mask[i] > 250) solid++;
         if (c.animated || solid < N * N * 0.05 || solid > N * N * 0.98) mask = null;
         const draw = (p, area) => cells(p, area, job.backdrop, flip, job.invert);
+        // Leave out the parts that something solid is lying over.
+        let open = null;
+        if (job.shows) {
+          const g = Math.sqrt(job.shows.length), q = onShot(job.clip);
+          open = new Uint8Array(N * N * 4);
+          for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+            const gx = Math.floor((seen.x + seen.w * (i + 0.5) / N - q.x) / q.w * g), gy = Math.floor((seen.y + seen.h * (j + 0.5) / N - q.y) / q.h * g);
+            const at = 4 * (j * N + i) + 3;
+            // Skip edges, where a covered part may reach in.
+            const clear = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => gx + dx < 0 || gy + dy < 0 || gx + dx >= g || gy + dy >= g || job.shows[(gy + dy) * g + gx + dx]);
+            if (clear && (!mask || mask[at] > 250)) open[at] = 255;
+          }
+          if (open.filter(v => v).length < 80) open = null;
+        }
         // See-through files are tried both ways: solid parts only (right on busy backgrounds), and on the page's own
         // colour (right for thin lines, where the solid parts say little).
         c.match = false;
-        for (const m of mask ? [mask, null] : [null]) {
+        if (job.tint) {
+          // Only the shape is known, not the colours: it must line up with light and dark on screen.
+          const shape = cells(c.pic, area, null, flip), solid = new Uint8ClampedArray(shape.length);
+          for (let i = 0; i < shape.length; i += 4) solid[i] = solid[i + 1] = solid[i + 2] = shape[i + 3];
+          c.score = compare(onScreen, solid);
+          c.match = !c.score.plain && Math.abs(c.score.corr) > 0.9;
+        } else if (!job.blocked) for (const m of new Set([mask, null, open])) {
+          if (m === null && open === null && mask === null && c.score) continue;
           const score = compare(onScreen, draw(c.pic, area), m);
           c.score ||= score;
           // A plain or nearly plain area proves nothing about a picture that seems to be covered.
@@ -313,8 +362,9 @@ async function pick(job, report, failed, opened) {
 
   // Only offered when the real file can't be saved.
   const takeScreenshot = async () => {
-    if (!px) return null;
-    const r = onShot(job.clip);
+    if (!flatPx) return null;
+    const { offset: o, clip } = flatJob, k = o.k || 1, shot = flatShot, px = flatPx;
+    const r = meet({ x: (o.x + clip.x * k) * px, y: (o.y + clip.y * k) * px, w: clip.w * k * px, h: clip.h * k * px }, { x: 0, y: 0, w: shot.width, h: shot.height });
     if (r.w >= 12 && r.h >= 12) {
       const c = canvas(Math.round(r.w), Math.round(r.h));
       c.getContext('2d').drawImage(shot, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
@@ -336,9 +386,13 @@ async function pick(job, report, failed, opened) {
   const detail = lost(best, 1.3), soft = detail !== null && detail < STRETCHED;
   report.push({ chosen: best.url.slice(0, 200), detail });
   const low = soft || (best.type !== 'svg' && !job.crisp && (best.w < best.drawn.w * (o?.k || 1) * 0.9 || best.h < best.drawn.h * (o?.k || 1) * 0.9));
-  // One icon out of a sheet of them: the file is right, but it isn't the picture being pointed at.
+  // One icon out of a sheet of them: cut out just the part being pointed at.
   const shown = meet(best.drawn, box);
   if (job.kind === 'background' && box.w <= 100 && box.h <= 100 && shown.w * shown.h < best.drawn.w * best.drawn.h / 4)
-    return { status: 'unsure', sheet: true, file: await output(job, best), screenshot: await takeScreenshot() };
+{
+    const sx = best.w / best.drawn.w, sy = best.h / best.drawn.h;
+    const part = redraw(best.pic, { x: (shown.x - best.drawn.x) * sx, y: (shown.y - best.drawn.y) * sy, w: shown.w * sx, h: shown.h * sy });
+    return { status: 'ok', file: pack(await toPng(part), fileName(job, 'png'), part, { cut: true }) };
+  }
   return { status: low ? 'low' : 'ok', soft, file: await output(job, best) };
 }

@@ -36,6 +36,7 @@ async function suite(name, exe) {
     const refuse = code => { s.writeHead(code, { 'content-type': 'text/html' }); s.end('<html>no</html>'); };
     if (p === 'page') for (const [k, v] of Object.entries(more.headers[u.searchParams.get('c')] || {})) s.setHeader(k, v);
     if (p === 'page') return send('text/html', `<!doctype html><title>Test page</title><style>body{margin:20px;background:#fff}</style>${pages[u.searchParams.get('c')]}`);
+    if (p === 'frame') return send('text/html', more.frames[u.searchParams.get('i')]);
     if (p === 'ad') return send('text/html', '<body style="margin:0"><a href="/clicked" style="position:relative;display:block"><img src="/a.jpg" width=300 height=200><span style="position:absolute;inset:0"></span></a>');
     if (p === 'outer') return send('text/html', `<body style="margin:0"><iframe src="http://localhost:${port}/ad" width=300 height=200 style="border:0;margin:5px"></iframe>`);
     if (p === 'hotlink.webp') return /\/\/localhost:/.test(q.headers.referer || '') ? send('image/webp', files['a.webp']) : send('text/html', '<h1>No hotlinking</h1>');

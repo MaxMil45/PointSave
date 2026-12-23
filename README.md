@@ -19,7 +19,7 @@ If you are asked where to save every time, turn that off in the browser's Downlo
 cd test
 npm install
 node larger.test.mjs              # address guesses
-node run.mjs                      # test pages, both browsers (about 6 minutes each)
+node run.mjs                      # test pages, both browsers (about 8 minutes each)
 node live.mjs edge results 8      # real websites, writes side-by-side pictures to results
 ```
 

@@ -113,7 +113,9 @@ async function run(tab, useMenu) {
   })).filter(f => f.result);
   const top = frames.find(f => f.frameId === 0)?.result;
   // The frame that saw the mouse most recently is the one being pointed at.
-  const at = frames.filter(f => f.result.p).sort((a, b) => b.result.p.t - a.result.p.t)[0];
+  // A fast mouse can leave its mark in two frames at the same moment. Then go by which one it left.
+  const seen = frames.filter(f => f.result.p), newest = Math.max(...seen.map(f => f.result.p.t));
+  const at = seen.filter(f => newest - f.result.p.t < 100).sort(({ result: { p: a } }, { result: { p: b } }) => !!a.out - !!b.out || b.t - a.t || b.fine - a.fine)[0];
   if (!at) {
     await toast(tabId, { tone: 'warn', title: 'Move the mouse over the image first', detail: 'Then press the shortcut again.' });
     return { status: 'no-pointer' };
@@ -173,14 +175,22 @@ async function run(tab, useMenu) {
       clearTimeout(slow);
       await call(tabId, 0, 'hideToast'); await sleep(600);
       places.clear(); places.set(0, { x: 0, y: 0, k: 1 });
-      const [hits2, shot2] = await look();
+      // Measure before and after the snapshot. If the picture moved in between, try places along the way.
+      const before = await search(), shot2 = await snapshot(tab.windowId), hits2 = await search();
       // A canvas or video that has redrawn has a new address, so go by its kind.
       const hit2 = hits2.find(h => h.urls[0] === hit.urls[0]) || hits2.find(h => h.kind === hit.kind && h.urls[0]?.startsWith('data:') && hit.urls[0]?.startsWith('data:'));
       if (hit2) {
-        hit2.through = hit.through;
-        hit = hit2; latest = shot2;
-        const r2 = await attempt(hit2, shot2);
-        if (r2.status !== 'none') r = r2;
+        const from = before.find(h => h.urls[0] === hit2.urls[0] && h.frameId === hit2.frameId);
+        const moved = from && !hit2.turn && Math.hypot(from.box.x - hit2.box.x, from.box.y - hit2.box.y) > 1;
+        const along = (a, b, t) => ({ ...b, x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, w: a.w + (b.w - a.w) * t, h: a.h + (b.h - a.h) * t });
+        const through = hit.through;
+        for (const t of moved ? [0.5, 0.25, 0.75, 0, 1] : [1]) {
+          hit = { ...hit2, through, ...moved ? { box: along(from.box, hit2.box, t), clip: along(from.clip, hit2.clip, t), shows: null } : {} };
+          latest = shot2;
+          const r2 = await attempt(hit, shot2);
+          if (r2.status !== 'none') r = r2;
+          if (['ok', 'low'].includes(r2.status)) break;
+        }
       }
     }
     if (r.status === 'none' || r.status === 'unsure') {
@@ -199,7 +209,7 @@ async function run(tab, useMenu) {
     detail: r.soft ? `It's ${size}, but looks like a smaller picture that was stretched. No sharper version was found.`
       : `Only ${size}, stretched to fill a bigger space. No bigger version was found.`, actions: [{ label: 'Save anyway', file: r.file }] });
   else if (r.status === 'unsure') await toast(tabId, { tone: 'warn', title: "Couldn't confirm. Not saved", thumb: r.file.thumb,
-    detail: r.sheet ? 'This is one small part of a sheet of pictures. You can save the whole sheet, or a screenshot of the part you pointed at.' : `This may not be the picture you pointed at (${size}).`, actions: [{ label: 'Save this one', file: r.file }, ...shotAction] });
+    detail: `This may not be the picture you pointed at (${size}).`, actions: [{ label: 'Save this one', file: r.file }, ...shotAction] });
   else await toast(tabId, { tone: 'bad', title: hit.kind === 'video' ? "That's a protected video" : "The site won't give up this image",
     detail: r.screenshot ? 'Nothing was saved. You can save a screenshot of it instead.' : 'Nothing was saved.', actions: shotAction });
   return r;
@@ -217,7 +227,7 @@ async function store(tabId, file) {
     if (item?.state !== 'complete' || item.fileSize !== file.bytes) throw new Error(item?.error || 'incomplete');
     const small = !file.screenshot && Math.max(file.w, file.h) < 400;
     await toast(tabId, { tone: 'good', title: file.screenshot ? 'Screenshot saved' : 'Saved', thumb: file.thumb,
-      detail: `${item.filename.split(/[\\/]/).pop()} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}` });
+      detail: `${item.filename.split(/[\\/]/).pop()} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${file.cut ? ' · cut from a sheet of icons' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}` });
     return { path: item.filename };
   } catch (e) {
     // The browser's own setting wins over ours, so all we can do is point at it.
