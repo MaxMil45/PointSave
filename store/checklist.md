@@ -4,7 +4,7 @@ In order. Nothing has been submitted. Rules were checked on 23 December 2026. Do
 
 ## Before either store
 
-1. **Privacy page.** Turn on GitHub Pages and publish the policy. Open `https://maxmil45.github.io/PointSave/privacy.html` and check it loads. It is **not live yet**. Check its content against [permissions.md](permissions.md#privacy-policy).
+1. **Privacy page.** Turn on GitHub Pages and publish the policy. Open `https://maxmil45.github.io/PointSave/privacy.html` and check it loads. It is **not live yet**. Check its content against [permissions.md](permissions.md#privacy-policy). Chrome wants the Limited Use statement on the homepage or one click from it ([User data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), checked 23 December 2026), so the README, which is the homepage given in the listing, must link to the policy too.
 2. **Contact address.** Use an address you are happy to show. Chrome shows the verified contact email with the listing ([set up your account](https://developer.chrome.com/docs/webstore/set-up-account), checked 23 December 2026).
 3. **Build the store zip.** From the repository root:
 
@@ -15,7 +15,8 @@ In order. Nothing has been submitted. Rules were checked on 23 December 2026. Do
 
    Upload `dist/PointSave-<version>.zip` to both stores. It has `manifest.json` at its root, as required ([Chrome: prepare](https://developer.chrome.com/docs/webstore/prepare), checked 23 December 2026).
 4. **Try that zip by hand** in Chrome and Edge: unzip it and load it unpacked. Try the shortcut, the right-click item, the popup buttons and some real adverts. The tests have only been written for Windows. If you can, try a Mac or Linux too, because the stores will offer it there.
-5. **Make the pictures** listed below.
+5. **Check the first-run page.** The version you submit must explain what it handles and wait for agreement before doing anything on a page. Version 0.5.0 does not. See [permissions.md](permissions.md#agreement-before-first-use-needed-before-submitting).
+6. **Make the pictures** listed below.
 
 For the GitHub release, not the stores: `node scripts/build-zip.mjs --folder` writes `dist/PointSave.zip` with a `PointSave` folder inside, so the steps in the README stay true.
 

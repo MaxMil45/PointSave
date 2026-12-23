@@ -48,13 +48,16 @@ catch (e) { fail(`manifest.json is not valid JSON: ${e.message}`); }
   if (typeof value === 'string') { if (FILE.test(value)) refer('manifest.json', value); }
   else if (value && typeof value === 'object') Object.values(value).forEach(strings);
 })(manifest);
+// These always name a packaged file, whatever the ending looks like. Catches a mistyped one.
+for (const to of [manifest.background?.service_worker, manifest.action?.default_popup, manifest.options_page, ...Object.values(manifest.icons || {}),
+  ...(manifest.content_scripts || []).flatMap(c => [...c.js || [], ...c.css || []])]) if (to) refer('manifest.json', to);
 if (manifest.default_locale) refer('manifest.json', `_locales/${manifest.default_locale}/messages.json`);
 
 for (const [name, bytes] of found) {
   if (!/\.(js|html|css)$/.test(name)) continue;
   const text = bytes.toString('utf8');
   // Quoted file names: importScripts('x.js'), new Worker('x.js'), { url: 'x.html' }, files: ['x.js'] and the like.
-  for (const [, , to] of text.matchAll(/(['"`])([^'"`\n]+)\1/g)) if (FILE.test(to)) refer(name, to);
+  for (const [, , to] of text.matchAll(/(['"`])([^'"`\n]+)\1/g)) { const file = to.split(/[?#]/)[0]; if (FILE.test(file)) refer(name, file); }
   // Addresses in markup and styles, quoted or not. Web addresses and #anchors are not packaged files.
   if (!name.endsWith('.js'))
     for (const m of text.matchAll(/\b(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))|url\(\s*["']?([^"')]+)/gi)) {

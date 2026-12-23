@@ -4,7 +4,7 @@ Paste the boxed text into the Chrome Web Store "Privacy practices" tab and the P
 
 Links were checked on 23 December 2026. Line numbers are for version 0.5.0 (commit `60f77f4`). Check them again if `extension/` changes.
 
-Both stores ask for a reason for each permission and reject ones that are not needed ([Chrome: privacy fields](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy), [Chrome policy: use of permissions](https://developer.chrome.com/docs/webstore/program-policies/permissions), [Edge policy 1.6](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies), checked 23 December 2026). Neither privacy page gives a length limit for these boxes. That is not confirmed.
+Both stores ask for a reason for each permission and reject ones that are not needed ([Chrome: privacy fields](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy), [Chrome policy: use of permissions](https://developer.chrome.com/docs/webstore/program-policies/permissions), [Edge policy 1.6](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies), checked 23 December 2026). The dashboard pictures on both privacy pages show a limit of 1,000 characters for each box. Everything below fits.
 
 ## Single purpose
 
@@ -74,7 +74,7 @@ No permission is needed for the keyboard shortcut, the toolbar button, opening s
 Answer: **No, I am not using remote code.**
 
 ```text
-All code is inside the package. There is no eval, new Function, dynamic import or script loaded from the web. The extension downloads pictures only, and treats them as data.
+All code is inside the package. There is no eval, new Function, dynamic import or script loaded from the web. Files fetched from websites are treated as data. Anything that does not decode as a picture is thrown away.
 ```
 
 Manifest V3 requires all logic to be in the package. Fetching things such as images is allowed ([Chrome policy: Manifest V3](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements), [Edge: publish an extension](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension), checked 23 December 2026).
@@ -85,12 +85,16 @@ Manifest V3 requires all logic to be in the package. Fetching things such as ima
 
 | Data | What happens | Where |
 |---|---|---|
-| Mouse position | Noted in every frame as the mouse moves. Kept in memory. Read when the user saves | `content.js` 6–11 |
-| Picture addresses and page details | Read from the page when the user saves | `content.js`, `describe` and `imgUrls` |
+| Mouse position in the page and on the screen, with the time | The latest one is noted in every frame as the mouse moves, and at the last right-click. Kept in memory. Read when the user saves | `content.js` 6–11 |
+| Picture addresses, links, styles, descriptions, and the title and address of the page or frame | Read from the page when the user saves | `content.js`, `describe`, `imgUrls` and `find` |
+| Drawings, canvases and the current video frame | Copied when the user points at one and saves | `content.js` 191–211 and 272–285 |
+| Position under the mouse, between frames | Passed between a page and its frames with `postMessage`, marked with a one-time code. A page that listens could see the position, which it can already read for itself | `content.js` 339–360 |
 | Snapshot of the visible tab | Taken when the user saves, to check the file. Not stored or sent. Part of it can be saved as a file, but only if the user chooses "Save screenshot" | `background.js` 31–38; `offscreen.js` 363–374 |
-| Requests for pictures | Sent to the sites that host them, **with the user's cookies for those sites** | `offscreen.js` 39 |
+| Requests for pictures | Sent to the sites that host them. **They may include the user's cookies for those sites.** The address comes from the page, so it can be plain `http` | `offscreen.js` 39 |
 | Guessed addresses of bigger copies | Also requested, so a site may see requests for files the page did not load | `larger.js`; `offscreen.js` 293 |
 | Origin of the page | Sent as the Referer to those hosts | `background.js` 47–53 |
+| Retry from inside the page | If the file cannot be fetched or confirmed, the page itself fetches it once more. The page's own referrer rules apply, so this can include the full page address | `background.js` 196–202; `content.js` 412–417 |
+| The finished download | Its name, size and state are read back, to report the result | `background.js` 220–230 |
 | File name | From the picture's description or the page title | `offscreen.js` 195–201 |
 | File type setting | Stored with `chrome.storage.local` | `popup.js` 5 |
 
@@ -111,17 +115,19 @@ Both stores ask what the extension "collects". Chrome says data handled only on 
 
 "Web history" is a judgement call. No list of visited pages is kept. Ticking it is the cautious choice, because a form that says less than the code does can get an item removed (FAQ, last question).
 
-Not confirmed: the exact box names. The official pages do not list them. The names above are the ones the dashboard has been reported to use. Match what you see on screen.
+The boxes are pictured on [Chrome: privacy fields](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) and [Edge: publish an extension](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension), checked 23 December 2026. Match what you see on screen.
 
 ### Certifications
 
-Tick all of them. In substance they say: user data is not sold or passed to third parties outside the allowed cases, not used for anything unrelated to the single purpose, and not used to judge creditworthiness. All three are true of the code. The exact wording is not confirmed. The rules behind them are in [Chrome policy: Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) (checked 23 December 2026).
+In substance they say: user data is not sold or passed to third parties outside the allowed cases, not used for anything unrelated to the single purpose, and not used to judge creditworthiness. **Read them yourself before ticking: you are the one certifying.** What the code does: nothing is sold, and nothing is used for anything but saving the picture. The point to think about is "passed to third parties". The site hosting a picture receives the request for it, which may carry the user's cookies for that site and names the site the picture was on. That is how any browser fetches a picture, and it happens only when the user asks to save. We read it as part of the single purpose, but neither store says so in as many words. The rules behind them are in [Chrome policy: Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) (checked 23 December 2026).
+
+Two related rules. Chrome asks for user data to be sent with modern encryption ([Handling requirements](https://developer.chrome.com/docs/webstore/program-policies/policies), checked 23 December 2026), and a picture on a plain `http` page is still fetched over `http`. Edge wants opt-in agreement inside the extension before data is shared with third parties, and a way to opt out ([Edge policy 1.5.3](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies), checked 23 December 2026). The first-run page described below is meant to cover that.
 
 Edge asks for the same kind of answers ([Edge: publish an extension](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension), checked 23 December 2026).
 
 ### Privacy policy
 
-A privacy policy is needed, even though data stays on the device ([User data FAQ, question 14](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq); [Chrome policy: privacy policies](https://developer.chrome.com/docs/webstore/program-policies/privacy); [Edge policy 1.5.2](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies), checked 23 December 2026).
+A privacy policy is needed, even for data that is only handled on the device ([User data FAQ, question 14](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq); [Chrome policy: privacy policies](https://developer.chrome.com/docs/webstore/program-policies/privacy); [Edge policy 1.5.2](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies), checked 23 December 2026).
 
 URL: `https://maxmil45.github.io/PointSave/privacy.html`. **Not live yet.**
 
@@ -133,13 +139,15 @@ Before publishing it, check that it:
 
 Edge also says the policy should mainly refer to Microsoft Edge and not other browsers ([Edge policy 1.5.2](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies), checked 23 December 2026). The Limited Use statement names Chrome. Keep the policy browser-neutral apart from that one sentence, or ask the reviewer if it is queried. Not confirmed that Edge accepts this.
 
-### One open risk
+### Agreement before first use: needed before submitting
 
-Chrome's policy says an extension that handles user data must disclose it and get consent "prior to installation" ([Disclosure requirements](https://developer.chrome.com/docs/webstore/program-policies/policies), checked 23 December 2026). The listing text does the disclosing. An older FAQ answer (question 10) says the disclosure and consent must be inside the extension itself. PointSave has no first-run notice. Not confirmed which a reviewer will apply. If rejected on this point, add a short first-run notice.
+Chrome's policy says an extension that handles user data must disclose it and get consent "prior to installation" ([Disclosure requirements](https://developer.chrome.com/docs/webstore/program-policies/policies), checked 23 December 2026). The FAQ is stricter: "The prominent disclosure and consent must occur within the Product's user interface", and a store description does not count ([User data FAQ, question 10](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), checked 23 December 2026).
+
+Version 0.5.0 does not do this: it starts noting the mouse position as soon as it is installed. **Do not submit 0.5.0.** Submit a version with the first-run page, which explains what is handled and does nothing on any page until the user agrees.
 
 ## Could it work with less?
 
-**Verdict: no. As the code stands, no permission and no part of `<all_urls>` can be removed without losing something.** The one narrower design that keeps every feature is to make `<all_urls>` optional. It costs an extra "turn on" step and new code.
+**Verdict: no. As the code stands, no permission and no part of `<all_urls>` can be removed without losing something.** Making `<all_urls>` optional would keep every feature, at the cost of new code.
 
 This comes from reading the code and the docs. No browser was run, so none of the narrower options has been tried.
 

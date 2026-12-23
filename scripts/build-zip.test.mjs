@@ -137,6 +137,8 @@ const failures = [
   ['a missing file', d => fs.rmSync(extension(d, 'larger.js')), /missing from extension\/: larger\.js/],
   ['a missing icon', d => fs.rmSync(extension(d, 'icons/48.png')), /missing from extension\/: icons\/48\.png/],
   ['a manifest naming a file that is not there', d => edit(d, 'manifest.json', '"popup.html"', '"gone.html"'), /gone\.html \(in manifest\.json\)/],
+  ['a mistyped popup ending', d => edit(d, 'manifest.json', '"popup.html"', '"popup.htlm"'), /popup\.htlm \(in manifest\.json\)/],
+  ['a missing worker with a query', d => edit(d, 'offscreen.js', "'encoder.js'", "'gone.js?v=1'"), /gone\.js \(in offscreen\.js\)/],
   ['a name in the wrong case', d => edit(d, 'manifest.json', '"popup.html"', '"Popup.html"'), /Popup\.html \(in manifest\.json\)/],
   ['importScripts of a file that is not there', d => edit(d, 'background.js', "'larger.js'", "'gone.js'"), /gone\.js \(in background\.js\)/],
   ['a worker that is not there', d => edit(d, 'offscreen.js', "'encoder.js'", "'gone.js'"), /gone\.js \(in offscreen\.js\)/],

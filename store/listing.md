@@ -43,11 +43,11 @@ WHY USE IT
 Saving from a website can get you a WebP file, a tiny thumbnail, a web page, or an ad opening in a new tab. PointSave aims to get you the real thing.
 
 WHAT IT DOES
-• Gives you a real PNG. WebP, AVIF and JPG are converted at full size. PNG files are kept exactly as they are, and animations stay animated.
+• Gives you a real PNG. Still WebP, AVIF and JPG pictures are converted at full size. PNG files are normally kept exactly as they are. Animations it recognises keep their own format.
 • Looks for bigger copies: ones the page lists, and likely addresses for others.
 • Compares the file with what is on your screen. If it cannot confirm a match, it does not save without asking.
-• Reaches awkward places: backgrounds, under invisible layers, ads inside frames, tilted images, and single icons from a sheet.
-• Warns you when the only copy is small or stretched.
+• Reaches awkward places: backgrounds, under invisible layers, ads inside frames, tilted images, and single icons, which it cuts out of a sheet.
+• Warns you when it can tell that the only copy is low quality or stretched.
 • Never clicks on the page.
 
 You can also choose to keep the site's original file type.
@@ -61,10 +61,10 @@ GOOD TO KNOW
 
 YOUR DATA
 PointSave has no account, ads, analytics or server of its own. The developer receives nothing.
-• On each page it notes where your mouse is, so the shortcut knows what you mean. This stays on your computer.
+• On each page it notes where your mouse is and when it last moved, so the shortcut knows what you mean. This is kept in memory only.
 • When you save, it takes a snapshot of the visible tab to check the file. The snapshot stays on your computer.
 • It names the file from its description or the page title.
-• It downloads the file, and any bigger copies it tries, from the sites that host them. Those requests can carry your cookies for those sites. They can also tell them the address of the website you were saving from (the site only, not the full page).
+• It downloads the file, and any bigger copies it tries, from the sites that host them. Those requests may include your cookies for those sites. They normally name only the website you were saving from. If a picture has to be fetched again from inside the page, that site's own rules apply, and the request can include the full page address.
 • The only setting it stores is your choice of file type.
 
 WHY IT ASKS FOR ACCESS TO ALL SITES
@@ -74,12 +74,12 @@ Open source under the MIT licence:
 https://github.com/MaxMil45/PointSave
 ```
 
-2,411 characters.
+2,607 characters.
 
 | Store | Limit for this field | Source |
 |---|---|---|
 | Edge | 250 to 10,000 characters | [Edge: publish an extension](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension), checked 23 December 2026 |
-| Chrome | Not confirmed. The docs give no figure | [Chrome: listing information](https://developer.chrome.com/docs/webstore/cws-dashboard-listing), checked 23 December 2026 |
+| Chrome | 16,000 characters | Shown in the dashboard picture on [Chrome: listing information](https://developer.chrome.com/docs/webstore/cws-dashboard-listing), checked 23 December 2026 |
 
 Both stores ban keyword stuffing and unattributed testimonials ([Chrome policy: listing requirements](https://developer.chrome.com/docs/webstore/program-policies/listing-requirements); [Edge policy 1.1](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies), checked 23 December 2026). The text above has no testimonials, user numbers or test figures. Keep it that way.
 
@@ -91,7 +91,7 @@ PointSave has one purpose: to save the picture the user points at to their compu
 
 200 characters.
 
-Rules: [Chrome: privacy fields](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) and [Edge: publish an extension](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension), checked 23 December 2026. Neither page gives a length limit.
+Rules: [Chrome: privacy fields](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) and [Edge: publish an extension](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension), checked 23 December 2026. The dashboard pictures on both pages show a limit of 1,000 characters.
 
 ## Category
 
