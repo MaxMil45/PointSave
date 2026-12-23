@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="x-dns-prefetch-control" content="off">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy policy — PointSave</title>
+  <meta name="description" content="What the PointSave browser extension reads, how it checks pictures locally, which websites it contacts and what it stores.">
+  <meta property="og:title" content="Privacy policy — PointSave">
+  <meta property="og:description" content="What the PointSave browser extension reads, how it checks pictures locally, which websites it contacts and what it stores.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="PointSave">
+  <meta property="og:image" content="saved.webp">
+  <meta property="og:image:alt" content="PointSave saving a landscape from a demo gallery">
+  <link rel="icon" href="icon.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="index.html"><img src="icon.png" width="40" height="40" alt="">PointSave</a>
+      <nav aria-label="Main">
+        <a href="index.html#how">How it works</a>
+        <a href="index.html#compare">Compare</a>
+        <a href="index.html#install">Install</a>
+        <a href="privacy.html" aria-current="page">Privacy</a>
+      </nav>
+      <a class="source" href="https://github.com/MaxMil45/PointSave">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="currentColor">
+          <path d="M9.3 23.5a11.8 11.8 0 1 1 5.4 0c-.5.1-.7-.2-.7-.5v-3.2c0-.9-.3-1.5-.6-1.8 2.8-.3 5.6-1.3 5.6-6.1 0-1.3-.4-2.4-1.2-3.2.1-.3.5-1.6-.2-3.2 0 0-1-.3-3.3 1a10 10 0 0 0-5.4 0c-2.4-1.3-3.4-1-3.4-1-.6 1.6-.2 2.9-.1 3.2-.8.8-1.3 1.9-1.3 3.2 0 4.8 2.9 5.8 5.6 6.1-.3.3-.5.7-.6 1.3-2.4 1-3.4-1.1-3.4-1.1-.6-1.1-1.6-1.2-1.6-1.2-1-.1 0 .7 0 .7 1 .5 1.2 1.5 1.2 1.5.7 1.9 2.7 1.8 3.8 1.5V23c0 .3-.2.6-.7.5"/>
+        </svg>
+        GitHub <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="main" class="policy wrap">
+    <h1>Privacy policy</h1>
+    <p class="date">PointSave for Chrome and Edge · <time datetime="2026-12-23">23 December 2026</time></p>
+    <p class="lead">PointSave has no server, account, adverts or analytics. It doesn’t build a browsing history, track you across sites or sell your data. It checks pictures on your device.</p>
+
+    <h2>While you browse</h2>
+    <p>PointSave asks for access to all sites because the picture, the page and any embedded frames can come from different sites. On install or update it checks for open web tabs so it can start working in them too.</p>
+    <p>A small script runs on each page and in each frame the browser allows. It remembers the latest pointer position and time, whether the pointer left the frame, and the last position and time you opened the right-click menu. These details stay in memory with the page. It doesn’t record a trail of your movements.</p>
+
+    <h2>When you ask to save</h2>
+    <p>The shortcut or right-click command starts the search. PointSave looks at the elements under the pointer and how they’re displayed. It can pass positions between frames, read image addresses, links, labels and styles, and inspect drawings or the current video frame. It uses the page or frame address to help request images and can use its title or the picture’s description to name the file.</p>
+    <p>PointSave can take a temporary snapshot of the <strong>whole visible area of the tab</strong>. That can include private information outside the picture. It may try again if the page moves. It compares the relevant area with possible matches locally. It doesn’t upload the snapshot or keep a collection of snapshots.</p>
+    <p>If it offers <strong>Save screenshot</strong> and you accept, it saves a crop of the visible area. This can include anything covering the picture.</p>
+
+    <h2>Which sites receive requests?</h2>
+    <p>To find the best match, PointSave requests possible image files directly from their hosts. It tries addresses in the page and can guess others, for example by removing a size limit from an address. Those requests can go to a different site, even if no picture is ultimately saved.</p>
+    <p>A host can see your IP address and the requested address, including any information in its query string. The browser can send cookies for that host if its rules allow. PointSave doesn’t read your cookies itself.</p>
+    <p>For its own web requests, PointSave tries to set the referrer to the origin of the page or frame, such as <code>https://example.org/</code>, without the rest of the page address. If a request fails or the picture can’t be confirmed, it may retry from within the page. That retry follows the page’s referrer rules, which can include more of the page address, and only includes credentials for the same origin. The sites receiving requests handle them under their own policies.</p>
+
+    <h2>What stays on your device?</h2>
+    <p>PointSave stores one preference in the browser’s local extension storage (<code>chrome.storage.local</code>). It remembers whether to save as PNG or keep the original format. The browser manages the keyboard shortcut separately. You can change the preference in the PointSave popup.</p>
+    <p>Pictures and previews are processed temporarily. PointSave sets a three-minute timer to release the temporary file links it creates. It uses the browser’s downloads API to write files to <strong>Saved Images</strong> in your downloads folder by default. It checks the download’s progress, size and filename to report the result.</p>
+    <p>Files and browser download records can remain after you remove the extension. You can delete the files in your file manager and clear the records in your browser’s downloads list.</p>
+
+    <h2>Questions or concerns</h2>
+    <p>Contact MaxMil45 through <a href="https://github.com/MaxMil45/PointSave/issues">PointSave’s GitHub issues</a>. Issues are public, so leave out private links, pictures and personal details.</p>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="index.html"><img src="icon.png" alt="" width="30" height="30">PointSave</a>
+    <a href="https://github.com/MaxMil45/PointSave/blob/main/LICENSE">MIT licence</a>
+    <a href="https://github.com/MaxMil45/PointSave">Source code</a>
+    <a href="https://github.com/MaxMil45/PointSave/issues">Report an issue</a>
+    <a href="privacy.html">Privacy policy</a>
+  </footer>
+</body>
+</html>
