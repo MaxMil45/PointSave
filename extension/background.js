@@ -1,13 +1,11 @@
-importScripts('larger.js');
+importScripts('larger.js', 'consent.js');
 const FOLDER = 'Saved Images';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-chrome.runtime.onInstalled.addListener(async () => {
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({ id: 'save', title: 'Save image as PNG', contexts: ['page', 'frame', 'link', 'image', 'video', 'audio', 'selection', 'editable'] }, () => void chrome.runtime.lastError);
-  // Make it work in tabs that were already open.
-  for (const tab of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] }))
-    chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['content.js'] }).catch(() => {});
+  await onInstalled(reason);
 });
 chrome.commands.onCommand.addListener((name, tab) => { if (name === 'save-image' && tab) saveFromTab(tab); });
 chrome.contextMenus.onClicked.addListener((_info, tab) => { if (tab) saveFromTab(tab, true); });
@@ -61,6 +59,7 @@ async function saveFromTab(tab, useMenu = false) {
   if (busy.has(tab.id)) return { status: 'busy' };
   busy.add(tab.id);
   try {
+    if (!await agreed()) { await openWelcome(); return { status: 'off' }; }
     chrome.action.setBadgeText({ text: '', tabId: tab.id }).catch(() => {});
     chrome.action.setTitle({ title: 'PointSave', tabId: tab.id }).catch(() => {});
     return await run(tab, useMenu);
