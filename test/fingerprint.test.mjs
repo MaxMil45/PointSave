@@ -189,12 +189,12 @@ function loadBackground({ fpForUrl, downloadState = () => 'complete' } = {}) {
       }
     },
     downloads: {
-      download: async ({ filename }) => {
+      download: async ({ filename, url }) => {
         const state = downloadState();
         if (state === 'USER_CANCELED') throw new Error('USER_CANCELED');
         const id = nextDl++;
         const base = filename.split('/').pop();
-        downloads.set(id, { id, filename: `C:\\Downloads\\Saved Images\\${base}`, state, fileSize: 1234, exists: true, byExtensionId: 'ext-id', endTime: new Date().toISOString() });
+        downloads.set(id, { id, url, filename: `C:\\Downloads\\Saved Images\\${base}`, state, fileSize: 1234, exists: true, byExtensionId: 'ext-id', endTime: new Date().toISOString() });
         return id;
       },
       search: async ({ id }) => downloads.has(id) ? [{ ...downloads.get(id) }] : [],
@@ -203,7 +203,7 @@ function loadBackground({ fpForUrl, downloadState = () => 'complete' } = {}) {
     }
   };
   const ctx = vm.createContext({
-    chrome, console, setTimeout, clearTimeout, URL, location: { origin: 'chrome-extension://ext-id' },
+    chrome, console, crypto, setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); return ms >= 1000 ? timer.unref() : timer; }, clearTimeout, URL, location: { origin: 'chrome-extension://ext-id' },
     importScripts: (...files) => { for (const f of files) vm.runInContext(readExt(f), ctx); }
   });
   vm.runInContext(readExt('background.js'), ctx);
@@ -236,6 +236,9 @@ test('store() notifies on repeat, skips gone files, respects incognito, off swit
   await ctx.store(99, { url: 'blob:2', name: 'fox-copy.png', bytes: 1234, w: 80, h: 60 }, true);
   assert.equal(toasts.at(-1).note, '');
   assert.equal(storage.savedPictures.length, 1);
+
+  assert.equal(downloads.get(1).url, 'blob:1#saved');
+  assert.equal(downloads.get(2).url, 'blob:2');
 
   // 4. Repeat save in normal tab still saves and adds "You already have this one" with earlier name and date.
   const res = await ctx.store(1, { url: 'blob:2', name: 'fox-small.png', bytes: 1234, w: 80, h: 60 }, false);

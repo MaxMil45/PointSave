@@ -17,10 +17,51 @@
   document.getElementById('settings').onclick = () => chrome.tabs.create({ url: 'chrome://settings/downloads' });
   document.getElementById('keys').onclick = () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
 
+  const recent = document.getElementById('recent'), status = document.getElementById('recentStatus');
+  let refresh = 0;
+  async function listRecent() {
+    const current = ++refresh;
+    const search = () => chrome.downloads.search({
+      urlRegex: `^blob:${location.origin}/[^#]+#saved$`, state: 'complete', exists: true, orderBy: ['-endTime'], limit: 12
+    });
+    try {
+      // The first search asks the browser to check the disk. Wait for missing files to drop out.
+      await search();
+      await new Promise(resolve => setTimeout(resolve, 200));
+      if (current !== refresh) return;
+      const items = (await search()).filter(d => d.byExtensionId === chrome.runtime.id && !d.incognito && d.exists);
+      if (current !== refresh) return;
+      recent.replaceChildren();
+      status.textContent = items.length ? '' : 'Pictures you save in normal windows will appear here.';
+      for (const item of items.slice(0, 3)) {
+        const row = document.createElement('li'), info = document.createElement('div');
+        const name = document.createElement('b'), time = document.createElement('time'), button = document.createElement('button');
+        name.textContent = name.title = item.filename.split(/[\\/]/).pop();
+        time.dateTime = item.endTime;
+        time.className = 'note';
+        time.textContent = new Date(item.endTime).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+        button.textContent = 'Show in folder';
+        button.setAttribute('aria-label', `Show in folder: ${name.textContent}`);
+        button.onclick = () => chrome.downloads.show(item.id);
+        info.append(name, time);
+        row.dataset.id = item.id;
+        row.append(info, button);
+        recent.append(row);
+      }
+    } catch {
+      if (current === refresh) status.textContent = 'Couldn’t load recent saves.';
+    }
+  }
+  // Disk checks can finish after the list is painted.
+  const changed = id => { if (recent.querySelector(`[data-id="${id}"]`)) listRecent(); };
+  chrome.downloads.onChanged.addListener(delta => { if (delta.exists?.current === false) changed(delta.id); });
+  chrome.downloads.onErased.addListener(changed);
   const show = async () => {
     const { agreed } = await chrome.storage.local.get('agreed');
     document.getElementById('ison').hidden = !agreed;
     document.getElementById('isoff').hidden = !!agreed;
+    if (agreed) listRecent();
+    else { refresh++; recent.replaceChildren(); status.textContent = ''; }
   };
   const ask = async (op, trouble) => {
     const done = await chrome.runtime.sendMessage({ to: 'background', op }).catch(() => false);

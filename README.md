@@ -9,7 +9,7 @@
 
 Saving a picture from a website often gets you a WebP, a tiny thumbnail, a web page, or an ad opening in a new tab. PointSave gets you the picture.
 
-Put the mouse on it and press **Alt+S**, or right-click and choose **Save image as PNG**. It goes straight to `Downloads\Saved Images`. Not the one you wanted? Press **Undo** on the message.
+Put the mouse on it and press **Alt+S**, or right-click and choose **Save image as PNG**. It goes straight to `Downloads\Saved Images`. Press **Copy** on the message to paste a PNG into a chat or document, or **Undo** to delete the save. **Copy still** takes one frame of an animation.
 
 ![A picture saved at its full 2400 × 1600 size with one key press](docs/saved.png)
 
@@ -32,7 +32,7 @@ Put the mouse on it and press **Alt+S**, or right-click and choose **Save image 
 3. Click **Load unpacked** and choose the unzipped `PointSave` folder.
 4. PointSave opens a page saying what it reads and stores. Choose **Agree and turn on**. It does nothing on any page until you do.
 
-Click the PointSave icon to change the shortcut, keep the site's original file type, manage repeat alerts or turn PointSave off.
+Click the PointSave icon for **Recent saves**. Choose **Show in folder** to find a file. You can also change the shortcut, keep the site's original file type, manage repeat alerts or turn PointSave off.
 
 > [!TIP]
 > Still asked where to save every time? That is a browser setting. The PointSave popup has a button that takes you to it.
@@ -43,13 +43,17 @@ PointSave does nothing on any page until you agree, and you can turn it off agai
 
 To tell you when you save the same picture twice, PointSave keeps a small visual fingerprint, file name, date and download number in local browser storage (`chrome.storage.local`, never synced) for up to 500 saves from normal windows. It does not store page addresses, and nothing from incognito windows is stored or shown. You can turn this off or press **Forget these** in the PointSave popup.
 
+Recent saves shows up to three files from the browser’s download records. Only new PointSave saves from normal windows are eligible. There’s no separate list to clear. **Forget these** clears repeat alerts, leaving download records alone.
+
+PointSave writes to the clipboard only when you press Copy. It never reads the clipboard. Copy needs a focused, secure page that allows clipboard access. For very large pictures, use the saved file instead.
+
 It needs access to all sites because a picture can be on any of them.
 
 ## How well it works
 
 | Test | Result |
 |---|---|
-| Built-in test pages, in both Chrome and Edge | 256 of 256 checks pass in each |
+| Built-in test pages, in both Chrome and Edge | 256 checks passed in each before Copy and Recent saves |
 | 200 pictures on 24 real websites | 176 saved, none of them the wrong picture |
 
 Most of the other 24 were playing a video or hidden behind a cookie notice, so PointSave asked or said it couldn't. [PLAN.md](PLAN.md) has the full results and known limits.

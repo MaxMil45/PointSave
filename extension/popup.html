@@ -1,9 +1,15 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><title>PointSave</title>
 <style>
-:root{color-scheme:light dark}body{width:270px;margin:0;padding:16px;font:14px/1.45 "Segoe UI",sans-serif}
+:root{color-scheme:light dark}body{width:330px;margin:0;padding:14px 16px;font:14px/1.45 "Segoe UI",sans-serif}
 h1{font-size:16px;margin:0 0 8px}p{margin:0 0 12px}kbd{padding:1px 6px;border:1px solid #8888;border-radius:4px;font:inherit;font-weight:600}
 label{display:block;margin:6px 0}button{margin-top:10px;padding:6px 10px;font:inherit;cursor:pointer}
 .row{display:flex;align-items:center;gap:8px;margin:6px 0 4px}.row button{margin-top:0}.note{opacity:.75;font-size:13px}
+h2{font-size:14px;margin:0 0 4px}section{margin:12px 0 0;padding:10px 0 0;border-top:1px solid #8885}
+ul{margin:0;padding:0;list-style:none}li{display:flex;align-items:center;gap:10px;margin-top:6px}
+li div{flex:1;min-width:0}li b,li time{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+li b{font-weight:600}li button{margin:0;padding:5px 8px;border:1px solid #8887;background:transparent;color:inherit;border-radius:5px;font-size:13px}
+li button:hover{background:#8882}button:focus-visible{outline:2px solid #5085ff;outline-offset:2px}
+#recentStatus{margin:0}
 </style>
 <h1>PointSave</h1>
 <div id="isoff" hidden>
@@ -16,6 +22,11 @@ label{display:block;margin:6px 0}button{margin-top:10px;padding:6px 10px;font:in
 <label><input type="radio" name="format" value="original"> Keep the site's original file</label>
 <label style="margin-top:10px"><input type="checkbox" id="duplicates"> Tell me if I already saved a picture</label>
 <div class="row"><button id="forget">Forget these</button><span id="forgotten" class="note" role="status"></span></div>
+<section aria-labelledby="recentTitle">
+<h2 id="recentTitle">Recent saves</h2>
+<ul id="recent"></ul>
+<p id="recentStatus" class="note" role="status"></p>
+</section>
 <button id="folder">Open Downloads</button> <button id="keys">Change shortcut</button> <button id="settings">Download settings</button> <button id="turnoff">Turn off</button>
 <p class="note" style="margin:12px 0 0">Asked where to save every time? Turn that off in Download settings.</p>
 </div>
