@@ -57,6 +57,11 @@ export async function firstrun(name, exe) {
     browser = await puppeteer.launch({ executablePath: exe, headless: !process.env.HEADED, userDataDir: profile, pipe: true, enableExtensions: [ext],
       args: ['--no-first-run', '--window-size=1000,800'], defaultViewport: null });
     await worker();
+    // Without developer mode the browser disables an unpacked extension when it reloads.
+    const page = await browser.newPage();
+    await page.goto('chrome://extensions');
+    await page.evaluate(() => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }));
+    await page.close();
   };
   // As pressing reload on the extensions page does, which the browser treats as an update.
   const reload = async () => {
@@ -218,7 +223,7 @@ export async function firstrun(name, exe) {
     ok('open tabs drop the script', !!await until(async () => !(await runsIn(fresh)).includes(true)));
     await fresh.mouse.move(200, 90, { steps: 4 }); await wait(300);
     const now = await inPage('read');
-    ok('and stop following the mouse', String(now) === String(was), { was, now });
+    ok('and forget the mouse, and stop following it', was?.length === 2 && now === null, { was, now });
     ok('a new tab gets nothing', !(await runsIn(await open())).includes(true));
     await savesNothing('the shortcut then saves nothing', fresh);
 

@@ -463,10 +463,13 @@
   // Turning PointSave off stops everything here.
   function stop() {
     listening.abort(); toastHost?.remove(); toastHost = null;
+    last = menu = null;
+    chrome.storage?.onChanged.removeListener(changed);
     delete globalThis.__imageSaver;
   }
   const check = async () => { if (!(await chrome.storage.local.get('agreed')).agreed) stop(); };
-  chrome.storage.onChanged.addListener(changes => { if (changes.agreed && !changes.agreed.newValue) stop(); });
+  const changed = changes => { if (changes.agreed && !changes.agreed.newValue) stop(); };
+  chrome.storage.onChanged.addListener(changed);
   // A page brought back by the Back button may have missed that.
   window.addEventListener('pageshow', e => { if (e.persisted) check().catch(() => {}); }, how);
 
@@ -476,4 +479,6 @@
     pointer: useMenu => ({ p: useMenu ? menu : last, width: innerWidth / visualViewport.scale, left: visualViewport.offsetLeft, top: visualViewport.offsetTop }),
     find, read, arm, passDown, passUp, passedOn, hideToast, toast
   };
+  // It may have been turned off while this page was loading.
+  check().catch(() => {});
 })();

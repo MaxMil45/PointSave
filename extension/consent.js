@@ -21,8 +21,10 @@ async function injectOpenTabs() {
 let opening;
 const openWelcome = () => opening ||= (async () => {
   const url = chrome.runtime.getURL('welcome.html');
-  const tab = (await chrome.tabs.query({})).find(t => (t.pendingUrl || t.url) === url);
-  if (!tab) return chrome.tabs.create({ url });
+  // Asks for our own page only, so no other tab's address is read before the user agrees.
+  const [tab] = await chrome.tabs.query({ url });
+  // An update can arrive while no window is open.
+  if (!tab) return chrome.tabs.create({ url }).catch(() => chrome.windows.create({ url }));
   await chrome.tabs.update(tab.id, { active: true });
   await chrome.windows.update(tab.windowId, { focused: true });
 })().finally(() => { opening = null; });
@@ -33,8 +35,8 @@ async function onInstalled(reason) {
   // Ask on install, and once after updating from a version that never asked.
   const { welcomed } = await chrome.storage.local.get('welcomed');
   if (reason === 'install' || (reason === 'update' && !welcomed)) {
-    await chrome.storage.local.set({ welcomed: true });
     await openWelcome();
+    await chrome.storage.local.set({ welcomed: reason });
   }
 }
 
