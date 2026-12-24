@@ -15,7 +15,7 @@ Use the statement in [listing.md](listing.md#single-purpose-statement-both-store
 ### downloads
 
 ```text
-PointSave's job is to save a file. It uses downloads to save the chosen picture into a "Saved Images" folder without a Save As box, to check that the whole file arrived, and to open the Downloads folder from the toolbar popup. It only looks up the download it has just started.
+PointSave's job is to save a file. It uses downloads to save the chosen picture into a "Saved Images" folder without a Save As box, to check that the whole file arrived, to open the Downloads folder from the toolbar popup, and to delete a picture it has just saved when the user presses Undo. It only looks up downloads it started itself.
 ```
 
 ### offscreen
@@ -58,7 +58,7 @@ The user can point at a picture on any website, including inside frames from oth
 
 | Permission | Lines |
 |---|---|
-| `downloads` | `background.js` 219 and 222 (`downloads.download`, `downloads.search`); `popup.js` 9 (`showDefaultFolder`) |
+| `downloads` | `background.js` (`downloads.download`, `downloads.search`, and for Undo `downloads.removeFile` and `downloads.erase`); `popup.js` 9 (`showDefaultFolder`) |
 | `offscreen` | `background.js` 25–26 (`hasDocument`, `createDocument`). The page needs `document`, `Image`, `URL.createObjectURL` and a worker: `offscreen.js` 9, 48–49, 204, 212 |
 | `scripting` | `background.js` 16–19, 75–76, 110–112 and `consent.js` 17 (`executeScript`); `consent.js` 9–11 (registers and unregisters the content script) |
 | `storage` | `background.js` 139; `consent.js` 3, 36, 39, 44 and 46; `popup.js` 2, 5 and 14; `welcome.js` 4; `content.js` 467 and 470–472 |

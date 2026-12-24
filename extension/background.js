@@ -11,6 +11,7 @@ chrome.commands.onCommand.addListener((name, tab) => { if (name === 'save-image'
 chrome.contextMenus.onClicked.addListener((_info, tab) => { if (tab) saveFromTab(tab, true); });
 chrome.runtime.onMessage.addListener((m, sender) => {
   if (m.to === 'background' && m.op === 'store' && sender.tab && m.file?.url?.startsWith(`blob:${location.origin}/`)) store(sender.tab.id, m.file);
+  if (m.to === 'background' && m.op === 'undo' && sender.tab && Number.isInteger(m.id)) undo(sender.tab.id, m.id);
 });
 
 const call = async (tabId, frameId, method, ...args) => (await chrome.scripting.executeScript({
@@ -237,7 +238,8 @@ async function store(tabId, file) {
     if (item?.state !== 'complete' || item.fileSize !== file.bytes) throw new Error(item?.error || 'incomplete');
     const small = !file.screenshot && Math.max(file.w, file.h) < 400;
     await toast(tabId, { tone: 'good', title: file.screenshot ? 'Screenshot saved' : 'Saved', thumb: file.thumb,
-      detail: `${item.filename.split(/[\\/]/).pop()} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${file.cut ? ' · cut from a sheet of icons' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}` });
+      detail: `${item.filename.split(/[\\/]/).pop()} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${file.cut ? ' · cut from a sheet of icons' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}`,
+      actions: [{ label: 'Undo', undo: id }] });
     return { path: item.filename };
   } catch (e) {
     // The browser's own setting wins over ours, so all we can do is point at it.
@@ -245,5 +247,19 @@ async function store(tabId, file) {
     await toast(tabId, asked ? { tone: 'warn', title: 'Not saved', detail: 'The save was cancelled. If your browser asks where to save every time, turn that off: click the PointSave icon, then Download settings.' }
       : { tone: 'bad', title: "The file didn't save", detail: String(e.message || e) });
     return { status: 'error', error: String(e) };
+  }
+}
+
+// Deletes a picture we saved in the last few minutes, and nothing else.
+async function undo(tabId, id) {
+  try {
+    const [item] = await chrome.downloads.search({ id });
+    if (item?.byExtensionId !== chrome.runtime.id || item.state !== 'complete' || Date.now() - Date.parse(item.endTime) > 300000) throw new Error('not a recent save');
+    await chrome.downloads.removeFile(id);
+    await chrome.downloads.erase({ id });
+    await toast(tabId, { tone: 'good', title: 'Deleted', detail: item.filename.split(/[\\/]/).pop() });
+  } catch (e) {
+    console.warn('PointSave undo:', e);
+    await toast(tabId, { tone: 'bad', title: "Couldn't delete it", detail: 'The picture is still in your Saved Images folder, unless you moved it.' });
   }
 }

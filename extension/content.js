@@ -475,11 +475,13 @@
     for (const a of actions) {
       const b = css(make('button'), 'margin:8px 8px 0 0;padding:5px 10px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:600 13px "Segoe UI",sans-serif;cursor:pointer');
       b.textContent = a.label;
-      b.onclick = e => { if (e.isTrusted) { host.remove(); chrome.runtime.sendMessage({ to: 'background', op: 'store', file: a.file }); } };
+      b.onclick = e => { if (e.isTrusted) { host.remove(); chrome.runtime.sendMessage({ to: 'background', ...a.undo ? { op: 'undo', id: a.undo } : { op: 'store', file: a.file } }); } };
       text.append(b);
     }
     card.append(text);
     host.attachShadow({ mode: 'closed' }).append(card);
+    // "Saved" goes away as quickly as it always has, unless the mouse is on it.
+    if (actions[0]?.undo) setTimeout(function leave() { if (host.matches(':hover')) setTimeout(leave, 1000); else host.remove(); }, 4000);
     const root = document.documentElement;
     if (root instanceof SVGElement) {
       const holder = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');

@@ -9,7 +9,7 @@
 
 Saving a picture from a website often gets you a WebP, a tiny thumbnail, a web page, or an ad opening in a new tab. PointSave gets you the picture.
 
-Put the mouse on it and press **Alt+S**, or right-click and choose **Save image as PNG**. It goes straight to `Downloads\Saved Images`.
+Put the mouse on it and press **Alt+S**, or right-click and choose **Save image as PNG**. It goes straight to `Downloads\Saved Images`. Not the one you wanted? Press **Undo** on the message.
 
 ![A picture saved at its full 2400 × 1600 size with one key press](docs/saved.png)
 
