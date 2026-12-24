@@ -444,7 +444,7 @@
   let pictures = [];
   async function read(url) {
     try {
-      const blob = await (await fetch(url, { credentials: 'same-origin' })).blob();
+      const blob = await (await fetch(url, { credentials: 'same-origin', signal: AbortSignal.timeout(10000) })).blob();
       return await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(blob); });
     } catch { return copyShown(url); }
   }
@@ -488,7 +488,8 @@
       host.remove = () => holder.remove(); // left behind, it would cover the picture next time
     } else root.append(host);
     try { host.popover = 'manual'; host.showPopover(); css(host, host.style.cssText + ';display:block'); } catch { /* still visible through z-index */ }
-    setTimeout(() => host.remove(), actions.length ? 15000 : 4000);
+    // The next message replaces "Getting the image", so that one stays as long as a slow site may take.
+    setTimeout(() => host.remove(), actions.length ? 15000 : tone === 'busy' ? 40000 : 4000);
   }
 
   // Turning PointSave off stops everything here.
