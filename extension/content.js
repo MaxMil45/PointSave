@@ -456,16 +456,16 @@
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   }
 
-  async function copyPicture(request, host) {
+  async function copyPicture(request, host, automatic) {
     if (!isSecureContext) return 'Copy needs a secure page (HTTPS).';
     if (!document.hasFocus()) return 'Focus this tab and try Copy again.';
     if (document.featurePolicy?.allowsFeature('clipboard-write') === false) return 'This page blocks clipboard access.';
     if (!navigator.clipboard?.write || !globalThis.ClipboardItem) return 'Copy is unavailable in this browser.';
     let problem;
     try {
-      // Start the write in the click itself. Only the extension can open the temporary file.
+      // Start the write immediately so a click still counts as a user gesture. Only the extension can open the temporary file.
       const png = chrome.runtime.sendMessage(request).then(async result => {
-        if (result?.large) problem = 'Too large to copy. Use the saved file instead.';
+        if (result?.large) problem = 'Too large to copy. Try saving the file.';
         if (!result?.png) throw new Error('No PNG');
         const blob = await (await fetch(result.png)).blob();
         if (!document.hasFocus()) problem = 'Focus this tab and try Copy again.';
@@ -477,11 +477,12 @@
       return null;
     } catch (e) {
       if (!document.hasFocus()) return 'Focus this tab and try Copy again.';
-      return problem || (e.name === 'NotAllowedError' ? 'Clipboard access was blocked. Check site permissions.' : "Couldn’t copy. Use the saved file instead.");
+      if (automatic && !problem) return 'Press Copy to put this picture on the clipboard.';
+      return problem || (e.name === 'NotAllowedError' ? 'Clipboard access was blocked. Check site permissions.' : 'Couldn’t copy this picture.');
     }
   }
 
-  function toast({ tone, title, detail, note, thumb, actions = [] }) {
+  function toast({ tone, title, detail, note, thumb, actions = [], autoCopy }) {
     toastHost?.remove();
     const css = (el, s) => { el.style.cssText = s; return el; };
     const make = tag => document.createElementNS('http://www.w3.org/1999/xhtml', tag); // the page may be a bare SVG file
@@ -520,12 +521,26 @@
       };
     }
     let copying = false, leaveAfter = Date.now() + 4000;
+    async function copy(index, automatic = false) {
+      if (copying) return;
+      copying = true;
+      const a = actions[index], request = { to: 'background', index, token: a.token };
+      h.textContent = 'Copying…';
+      const error = await copyPicture(request, host, automatic);
+      if (toastHost !== host || !host.isConnected) return;
+      if (!error && a.standalone) {
+        await chrome.runtime.sendMessage({ ...request, copied: true }).catch(() => {});
+        if (host.isConnected) h.textContent = 'Copied';
+      } else h.textContent = error || (a.label === 'Copy still' ? 'Copied a still PNG' : 'Copied as PNG');
+      leaveAfter = Date.now() + 4000;
+      copying = false;
+    }
     for (const [index, a] of actions.entries()) {
       const b = css(make('button'), 'margin:8px 8px 0 0;padding:5px 10px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:600 13px "Segoe UI",sans-serif;cursor:pointer');
       b.textContent = a.label;
       if (a.preview) {
         b.style.cssText += ';margin:0;padding:5px 5px 6px;background:#303640;border:1px solid #647084;font-size:12px;outline-offset:2px';
-        b.setAttribute('aria-label', `Save picture ${index + 1} of ${choices.length}, ${a.label} pixels`);
+        b.setAttribute('aria-label', `${a.copy ? 'Copy' : 'Save'} picture ${index + 1} of ${choices.length}, ${a.label} pixels`);
         const image = css(new Image(), 'display:block;width:min(98px,20vw);height:72px;object-fit:contain;border-radius:3px;margin-bottom:4px');
         image.alt = '';
         image.onerror = () => { b.disabled = true; b.textContent = 'Unavailable'; };
@@ -534,19 +549,9 @@
       }
       b.onclick = async e => {
         if (!e.isTrusted || !host.isConnected || toastHost !== host) return;
-        const request = { to: 'background', index, token: a.token };
-        if (!a.copy) {
-          host.remove();
-          chrome.runtime.sendMessage(request).catch(() => {});
-          return;
-        }
-        if (copying) return;
-        copying = true;
-        h.textContent = 'Copying…';
-        const error = await copyPicture(request, host);
-        h.textContent = error || (a.label === 'Copy still' ? 'Copied a still PNG' : 'Copied as PNG');
-        leaveAfter = Date.now() + 4000;
-        copying = false;
+        if (a.copy) return copy(index);
+        host.remove();
+        chrome.runtime.sendMessage({ to: 'background', index, token: a.token }).catch(() => {});
       };
       (a.preview ? gallery : text).append(b);
     }
@@ -566,6 +571,7 @@
     if (choices.length) card.focus({ preventScroll: true });
     // The next message replaces "Getting the image", so that one stays as long as a slow site may take.
     setTimeout(() => host.remove(), actions.length ? 15000 : tone === 'busy' ? 40000 : 4000);
+    if (autoCopy) return copy(0, true);
   }
 
   // Turning PointSave off stops everything here.

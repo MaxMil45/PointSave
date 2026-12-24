@@ -15,7 +15,7 @@ Use the statement in [listing.md](listing.md#single-purpose-statement-both-store
 ### downloads
 
 ```text
-PointSave's job is to save a file. It uses downloads to save the chosen picture into a "Saved Images" folder without a Save As box, to check that the whole file arrived, to check whether a previously saved file is known to be gone before noting a repeat, to show up to three recent normal-window saves by name and time in the popup, to reveal one in its folder, to open the Downloads folder, and to delete a picture it has just saved when the user presses Undo. It only looks up downloads it started itself.
+PointSave uses downloads to save the chosen picture into a "Saved Images" folder without a Save As box, to check that the whole file arrived, to check whether a previously saved file is known to be gone before noting a repeat, to show up to three recent normal-window saves by name and time in the popup, to reveal one in its folder, to open the Downloads folder, and to delete a picture it has just saved when the user presses Undo. It only looks up downloads it started itself.
 ```
 
 ### offscreen
@@ -27,7 +27,7 @@ A hidden extension page does image work that a service worker cannot do: it open
 ### scripting
 
 ```text
-Runs the extension's own packaged script in the tab. When the user saves, it reads where the mouse is, finds the picture under it in each frame, shows the result message and, if a site only gives a picture to its own page, reads it from there. Nothing runs until the user agrees on the page shown at install. Agreeing registers the script for all pages and adds it to tabs that are already open. Turning the extension off in the popup unregisters it. No remote code is run.
+Runs the extension's own packaged script in the tab. When the user saves or copies, it reads where the mouse is, finds the picture under it in each frame, shows the result message and, if a site only gives a picture to its own page, reads it from there. Nothing runs until the user agrees on the page shown at install. Agreeing registers the script for all pages and adds it to tabs that are already open. Turning the extension off in the popup unregisters it. No remote code is run.
 ```
 
 ### storage
@@ -45,13 +45,13 @@ Adds one right-click item, "Save image as PNG". It appears on page areas, links 
 ### declarativeNetRequestWithHostAccess
 
 ```text
-Many sites refuse to serve a picture unless the request says which site it came from. While fetching a picture the user asked to save, PointSave adds a temporary session rule that sets the Referer header to the origin of the page the picture was on. The rule only matches requests made by this extension to the hosts of that picture, and is removed when the fetch ends. Nothing is blocked or redirected, and the user's own browsing is not changed.
+Many sites refuse to serve a picture unless the request says which site it came from. While fetching a picture the user asked to save or copy, PointSave adds a temporary session rule that sets the Referer header to the origin of the page the picture was on. The rule only matches requests made by this extension to the hosts of that picture, and is removed when the fetch ends. Nothing is blocked or redirected, and the user's own browsing is not changed.
 ```
 
 ### Host access: `<all_urls>`
 
 ```text
-The user can point at a picture on any website, including inside frames from other sites, and the file is often hosted on another domain again. None of these are known in advance. Access to all URLs is needed (1) for the content script that, once the user has agreed, notes the mouse position before the shortcut is pressed and finds the picture, including in cross-origin frames; (2) to download the picture and larger copies from whichever host has them; (3) to take a snapshot of the visible tab, used to check that the file is the picture on screen; (4) to set the Referer on those downloads. Files are fetched only when the user asks to save. Nothing is sent to the developer.
+The user can point at a picture on any website, including inside frames from other sites, and the file is often hosted on another domain again. None of these are known in advance. Access to all URLs is needed (1) for the content script that, once the user has agreed, notes the mouse position before the shortcut is pressed and finds the picture, including in cross-origin frames; (2) to download the picture and larger copies from whichever host has them; (3) to take a snapshot of the visible tab, used to check that the file is the picture on screen; (4) to set the Referer on those downloads. Files are fetched only when the user asks to save or copy. Nothing is sent to the developer.
 ```
 
 ## Where each one is used
@@ -67,7 +67,7 @@ The user can point at a picture on any website, including inside frames from oth
 | `host_permissions: <all_urls>` | `manifest.json` 9. Used by `consent.js` 2 and 10 (the content script's pages), 16–17 (finding and injecting open tabs), `background.js` 33 (`captureVisibleTab`), 148–149 (tab title and address), and `offscreen.js` 39 (fetching the files) |
 | Content script on `<all_urls>` | Not in the manifest. Registered by `consent.js` 2 and 10 after the user agrees. `content.js` 9–14 (mouse position), 415–421 (reading from inside the page) |
 
-No permission is needed for the keyboard shortcut, the toolbar button, opening settings tabs (`popup.js` 10–11, `welcome.js` 22) or `chrome.dom` (`content.js` 17).
+No permission is needed for the keyboard shortcuts, the toolbar button, opening settings tabs (`popup.js` 10–11, `welcome.js` 22) or `chrome.dom` (`content.js` 17).
 
 ## Remote code
 
@@ -85,21 +85,21 @@ Manifest V3 requires all logic to be in the package. Fetching things such as ima
 
 | Data | What happens | Where |
 |---|---|---|
-| Mouse position in the page and on the screen, with the time | Once the user has agreed, the latest one is noted in every frame as the mouse moves, and at the last right-click. Kept in memory. Read when the user saves. Cleared when the user turns it off | `content.js` 9–14, 464–469 |
-| Picture addresses, links, styles, descriptions, and the title and address of the page or frame | Read from the page when the user saves | `content.js`, `describe`, `imgUrls` and `find` |
-| Drawings, canvases and the current video frame | Copied when the user points at one and saves | `content.js` 194–214 and 275–288 |
+| Mouse position in the page and on the screen, with the time | Once the user has agreed, the latest one is noted in every frame as the mouse moves, and at the last right-click. Kept in memory. Read when the user saves or copies. Cleared when the user turns it off | `content.js` 9–14, 464–469 |
+| Picture addresses, links, styles, descriptions, and the title and address of the page or frame | Read from the page when the user saves or copies | `content.js`, `describe`, `imgUrls` and `find` |
+| Drawings, canvases and the current video frame | Copied when the user points at one and asks to save or copy | `content.js` 194–214 and 275–288 |
 | Position under the mouse, between frames | Passed between a page and its frames with `postMessage`, marked with a one-time code. A page that listens could see the position, which it can already read for itself | `content.js` 342–363 |
-| Snapshot of the visible tab | Taken when the user saves, to check the file. Not stored or sent. Part of it can be saved as a file, but only if the user chooses "Save screenshot" | `background.js` 29–36; `offscreen.js` 363–374 |
+| Snapshot of the visible tab | Taken when the user saves or copies, to check the file. Not stored or sent. Part of it can be saved as a file, but only if the user chooses "Save screenshot". "Copy screenshot" copies that part to the clipboard | `background.js` 29–36; `offscreen.js` 363–374 |
 | Requests for pictures | Sent to the sites that host them. **They may include the user's cookies for those sites.** The address comes from the page, so it can be plain `http` | `offscreen.js` 39 |
 | Guessed addresses of bigger copies | Also requested, so a site may see requests for files the page did not load | `larger.js`; `offscreen.js` 293 |
 | Origin of the page | Sent as the Referer to those hosts | `background.js` 45–51 |
 | Retry from inside the page | If the file cannot be fetched or confirmed, the page itself fetches it once more. The page's own referrer rules apply, so this can include the full page address | `background.js` 195–201; `content.js` 415–420 |
 | Recent saves | The popup queries completed local PointSave downloads marked as normal saves, filters by extension ID, existence and private status, and shows up to three names and times. No new list is kept | `popup.js`, `background.js` |
-| Clipboard | Copy writes the saved picture as PNG on a user click only. Animations copy as a still. There is no clipboard read or extra permission | `content.js`, `background.js`, `offscreen.js` |
+| Clipboard | The copy shortcut and copy buttons write a PNG. Copying alone makes no download or saved-picture entry. Animations copy as a still. There is no clipboard read or extra permission | `content.js`, `background.js`, `offscreen.js` |
 | The finished download | Its name, size and state are read back, to report the result | `background.js` 219–229 |
 | File name | From the picture's description or the page title | `offscreen.js` 195–201 |
 | Website folders | Off by default. When on, the top page’s hostname becomes part of the file path and download record. Incognito saves and pages without a hostname use the plain folder | `background.js` |
-| Unconfirmed pictures | Up to three previews from the current search. Only a user choice saves one | `offscreen.js`, `background.js`, `content.js` |
+| Unconfirmed pictures | Up to three previews from the current search. Only a user choice saves or copies one | `offscreen.js`, `background.js`, `content.js` |
 | File type, website folder and repeat-alert settings | Stored locally with `chrome.storage.local` | `popup.js`, `background.js` |
 | Saved-picture memory | When repeat alerts are on, stores a visual fingerprint, file name, date and download number locally in `chrome.storage.local` for up to 500 saves from normal windows (oldest dropped). No page addresses, never synced, nothing from incognito windows. Cleared by "Forget these" in the popup or removed on Undo | `fingerprint.js`, `offscreen.js`, `background.js`, `popup.js` |
 | Whether the user agreed, and was asked | Stored with `chrome.storage.local` | `consent.js` 39, 44 and 46 |
@@ -125,7 +125,7 @@ The boxes are pictured on [Chrome: privacy fields](https://developer.chrome.com/
 
 ### Certifications
 
-In substance they say: user data is not sold or passed to third parties outside the allowed cases, not used for anything unrelated to the single purpose, and not used to judge creditworthiness. **Read them yourself before ticking: you are the one certifying.** What the code does: nothing is sold, and the data is used only to save the picture and help the user find or copy it. The point to think about is "passed to third parties". The site hosting a picture receives the request for it, which may carry the user's cookies for that site and names the site the picture was on. That is how any browser fetches a picture, and it happens only when the user asks to save. We read it as part of the single purpose, but neither store says so in as many words. The rules behind them are in [Chrome policy: Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) (checked 23 December 2026).
+In substance they say: user data is not sold or passed to third parties outside the allowed cases, not used for anything unrelated to the single purpose, and not used to judge creditworthiness. **Read them yourself before ticking: you are the one certifying.** What the code does: nothing is sold, and the data is used only to save the picture and help the user find or copy it. The point to think about is "passed to third parties". The site hosting a picture receives the request for it, which may carry the user's cookies for that site and names the site the picture was on. That is how any browser fetches a picture, and it happens only when the user asks to save or copy. We read it as part of the single purpose, but neither store says so in as many words. The rules behind them are in [Chrome policy: Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) (checked 23 December 2026).
 
 Two related rules. Chrome asks for user data to be sent with modern encryption ([Handling requirements](https://developer.chrome.com/docs/webstore/program-policies/policies), checked 23 December 2026), and a picture on a plain `http` page is still fetched over `http`. Edge wants opt-in agreement inside the extension before data is shared with third parties, and a way to opt out ([Edge policy 1.5.3](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies), checked 23 December 2026). The first-run page described below is meant to cover that, and the popup's Turn off button is the way to opt out.
 

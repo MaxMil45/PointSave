@@ -2,7 +2,11 @@ const $ = id => document.getElementById(id);
 
 async function show() {
   const { agreed, welcomed } = await chrome.storage.local.get(['agreed', 'welcomed']);
-  const shortcut = (await chrome.commands.getAll()).find(c => c.name === 'save-image')?.shortcut;
+  const commands = await chrome.commands.getAll();
+  const shortcut = commands.find(c => c.name === 'save-image')?.shortcut;
+  const copy = commands.find(c => c.name === 'copy-image')?.shortcut;
+  $('copyKey').textContent = copy || '';
+  $('copyTip').hidden = !copy;
   $('key').textContent = shortcut || '';
   $('haskey').hidden = !shortcut; $('nokey').hidden = !!shortcut;
   $('updated').hidden = welcomed !== 'update';

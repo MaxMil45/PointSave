@@ -11,13 +11,13 @@ button{padding:8px 14px;font:inherit;cursor:pointer}#agree{margin:22px 0 10px;fo
 <main>
 <section id="ask" hidden>
   <h1>Before PointSave can start</h1>
-  <p>PointSave saves the picture you point at. To do that, it has to read some things from the pages you visit. It is off until you agree.</p>
+  <p>PointSave saves or copies the picture you point at. To do that, it has to read some things from the pages you visit. It is off until you agree.</p>
   <p id="updated" hidden><b>You already had PointSave.</b> It now asks first, so this update has turned it off. Refresh the tabs you have open to stop the old version in them.</p>
   <div id="disclosure">
     <h2>What it reads</h2>
     <ul>
       <li><b>On every page, while it is on:</b> where your mouse is, and where you last right-clicked, with the times. It keeps only the latest of each, in memory, not a trail.</li>
-      <li><b>Only when you ask it to save:</b> the pictures under your mouse, with their addresses, descriptions and styles, and the page's title and address. It also takes a snapshot of everything you can see in the tab, to check that the file is the right picture. If unsure, it can show up to three previews for you to choose from.</li>
+      <li><b>Only when you ask it to save or copy:</b> the pictures under your mouse, with their addresses, descriptions and styles, and the page's title and address. It also takes a snapshot of everything you can see in the tab, to check that the file is the right picture. If unsure, it can show up to three previews for you to choose from.</li>
       <li><b>In the popup:</b> Recent saves shows up to three new PointSave files from normal windows, by name and time, from the browser’s download records. It keeps no extra list.</li>
     </ul>
     <h2>What it stores</h2>
@@ -29,13 +29,13 @@ button{padding:8px 14px;font:inherit;cursor:pointer}#agree{margin:22px 0 10px;fo
     </ul>
     <h2>What stays on your computer</h2>
     <ul>
-      <li>PointSave never sends your mouse position, the snapshot, your settings or your saved-picture fingerprints anywhere. The snapshot is not kept, unless you choose <b>Save screenshot</b>, which saves part of it.</li>
-      <li>Only when you press <b>Copy</b>, PointSave puts the picture on your clipboard as a PNG. Animations copy as a still. It never reads the clipboard.</li>
+      <li>PointSave never sends your mouse position, the snapshot, your settings or your saved-picture fingerprints anywhere. The snapshot is not kept, unless you choose <b>Save screenshot</b>, which saves part of it. <b>Copy screenshot</b> puts that part on the clipboard.</li>
+      <li>Only when you use the copy shortcut or choose a copy button, PointSave puts the picture on your clipboard as a PNG. Animations copy as a still. It never reads the clipboard.</li>
       <li>The developer receives nothing. There is no server, account, advert or tracking.</li>
     </ul>
     <h2>What websites can see</h2>
     <ul>
-      <li>When you ask it to save, PointSave requests the picture from the sites that host it, and tries likely addresses for bigger copies. Those requests can include your cookies for those sites. They normally name the website you are on, and sometimes include the full page address.</li>
+      <li>When you ask it to save or copy, PointSave requests the picture from the sites that host it, and tries likely addresses for bigger copies. Those requests can include your cookies for those sites. They normally name the website you are on, and sometimes include the full page address.</li>
     </ul>
   </div>
   <button id="agree">Agree and turn on</button>
@@ -50,7 +50,8 @@ button{padding:8px 14px;font:inherit;cursor:pointer}#agree{margin:22px 0 10px;fo
     <p><button id="keys">Choose a shortcut</button></p>
   </div>
   <p>Pictures go to <b>Saved Images</b> in your downloads folder.</p>
-  <p>Choose <b>Copy</b> on the Saved message to paste the picture elsewhere. Click the PointSave icon to see recent saves, change the file type or shortcut, or to turn it off.</p>
+  <p id="copyTip">Press <kbd id="copyKey"></kbd> to copy a PNG without saving a file. If prompted, press <b>Copy</b>. Choose <b>Save</b> afterwards to keep a file too.</p>
+  <p>Choose <b>Copy</b> on the Saved message to paste the picture elsewhere. Click the PointSave icon to see recent saves, change the file type or shortcuts, or to turn it off.</p>
 </section>
 <p id="problem" role="alert"></p>
 </main>

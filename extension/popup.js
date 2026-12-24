@@ -14,8 +14,10 @@
     await chrome.storage.local.remove('savedPictures');
     document.getElementById('forgotten').textContent = 'Forgotten';
   };
-  const cmd = (await chrome.commands.getAll()).find(c => c.name === 'save-image');
-  document.getElementById('key').textContent = cmd?.shortcut || 'no shortcut set';
+  const commands = await chrome.commands.getAll();
+  const shortcut = name => commands.find(c => c.name === name)?.shortcut || 'no shortcut set';
+  document.getElementById('key').textContent = shortcut('save-image');
+  document.getElementById('copyKey').textContent = shortcut('copy-image');
   document.getElementById('folder').onclick = () => chrome.downloads.showDefaultFolder();
   document.getElementById('settings').onclick = () => chrome.tabs.create({ url: 'chrome://settings/downloads' });
   document.getElementById('keys').onclick = () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
