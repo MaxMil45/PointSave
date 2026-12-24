@@ -79,6 +79,11 @@ export const make=(at,A,B)=>{const P={},W={};
  add('svgpattern',`<svg id=t width=300 height=200 viewBox="0 0 300 200"><defs><pattern id=p width=1 height=1 patternContentUnits="objectBoundingBox"><image href="/a.png" width=1 height=1 preserveAspectRatio="none"/></pattern></defs><rect width=300 height=200 rx=20 fill="url(#p)"/></svg>`,a);
  add('twoverlay',`<div id=t style="${box}">${img('/a.png',abs)}<div style="position:absolute;inset:0;background:color-mix(in oklab,black 50%,transparent)"><b style="color:#fff">Title</b></div></div>`,a);
  add('twoverlaybg',`<div style="${hero}background:url(/hero.png) center/cover"><div id=t style="position:absolute;left:200px;top:80px;width:300px;height:200px">${img('/a.png',abs)}<div style="position:absolute;inset:0;background:color-mix(in oklab,black 50%,transparent)"></div></div></div>`,a);
+ // SVGs without a set size on the page: drawn at their own size, or fitted to the box if they have none.
+ add('svgbgown',`<div id=t style="width:400px;height:300px;background:url(/v.svg) no-repeat #eee"></div>`,ok(2048));
+ add('svgbgnosize',`<div id=t style="width:400px;height:300px;background:url(/vb.svg) no-repeat #eee"></div>`,ok(2048));
+ add('svgfitnone',`<img id=t src="/v.svg" style="width:400px;height:300px;object-fit:none;background:#eee">`,ok(2048));
+ add('svgscaledown',`<img id=t src="/v.svg" style="width:400px;height:300px;object-fit:scale-down;background:#eee">`,ok(2048));
  // files
  add('arty',`<picture><source media="(min-width:600px)" srcset="/square.png"><img id=t src="/a.png" width=250></picture>`,ok(500,'square.png'));
  add('blurup',`<div id=t style="${box}overflow:hidden">${img('/tiny.png',abs+'filter:blur(20px);transform:scale(1.1)')}${img('/a.png',abs)}</div>`,a);
