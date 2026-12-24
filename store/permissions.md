@@ -15,13 +15,13 @@ Use the statement in [listing.md](listing.md#single-purpose-statement-both-store
 ### downloads
 
 ```text
-PointSave's job is to save a file. It uses downloads to save the chosen picture into a "Saved Images" folder without a Save As box, to check that the whole file arrived, to open the Downloads folder from the toolbar popup, and to delete a picture it has just saved when the user presses Undo. It only looks up downloads it started itself.
+PointSave's job is to save a file. It uses downloads to save the chosen picture into a "Saved Images" folder without a Save As box, to check that the whole file arrived, to check whether a previously saved file is known to be gone before noting a repeat, to open the Downloads folder from the toolbar popup, and to delete a picture it has just saved when the user presses Undo. It only looks up downloads it started itself.
 ```
 
 ### offscreen
 
 ```text
-A hidden extension page does image work that a service worker cannot do: it opens pictures, including SVG, compares them with a snapshot of the tab, converts them to PNG in a worker, and makes the blob address that is then downloaded. It shows nothing and loads no web page.
+A hidden extension page does image work that a service worker cannot do: it opens pictures, including SVG, compares them with a snapshot of the tab, converts them to PNG in a worker, computes a small visual fingerprint locally to spot repeat saves, and makes the blob address that is then downloaded. It shows nothing and loads no web page.
 ```
 
 ### scripting
@@ -33,7 +33,7 @@ Runs the extension's own packaged script in the tab. When the user saves, it rea
 ### storage
 
 ```text
-Stores whether the user has agreed to turn the extension on, that the page asking for it has been shown, and whether to save as PNG or keep the site's original file type.
+Stores locally (never synced) whether the user has agreed to turn the extension on, that the page asking for it has been shown, whether to save as PNG or keep the site's original file type, whether repeat alerts are on, and (while on) a capped list of up to 500 visual fingerprints with file name, date and download number for pictures saved in normal windows. No page addresses are stored, nothing from incognito windows is stored or shown, and the user can clear the list with "Forget these" in the popup.
 ```
 
 ### contextMenus
@@ -61,7 +61,7 @@ The user can point at a picture on any website, including inside frames from oth
 | `downloads` | `background.js` (`downloads.download`, `downloads.search`, and for Undo `downloads.removeFile` and `downloads.erase`); `popup.js` 9 (`showDefaultFolder`) |
 | `offscreen` | `background.js` 25–26 (`hasDocument`, `createDocument`). The page needs `document`, `Image`, `URL.createObjectURL` and a worker: `offscreen.js` 9, 48–49, 204, 212 |
 | `scripting` | `background.js` 16–19, 75–76, 110–112 and `consent.js` 17 (`executeScript`); `consent.js` 9–11 (registers and unregisters the content script) |
-| `storage` | `background.js` 139; `consent.js` 3, 36, 39, 44 and 46; `popup.js` 2, 5 and 14; `welcome.js` 4; `content.js` 467 and 470–472 |
+| `storage` | `background.js` (format, repeat alerts, saved-picture fingerprints); `consent.js` (agreement); `popup.js` (format, repeat alerts, Forget these, agreement); `welcome.js` (agreement); `content.js` (agreement) |
 | `contextMenus` | `background.js` 6–7 and 11 |
 | `declarativeNetRequestWithHostAccess` | `background.js` 41–42 (clears leftover rules), 48–53 (adds and removes the Referer rule) |
 | `host_permissions: <all_urls>` | `manifest.json` 9. Used by `consent.js` 2 and 10 (the content script's pages), 16–17 (finding and injecting open tabs), `background.js` 33 (`captureVisibleTab`), 148–149 (tab title and address), and `offscreen.js` 39 (fetching the files) |
@@ -96,7 +96,8 @@ Manifest V3 requires all logic to be in the package. Fetching things such as ima
 | Retry from inside the page | If the file cannot be fetched or confirmed, the page itself fetches it once more. The page's own referrer rules apply, so this can include the full page address | `background.js` 195–201; `content.js` 415–420 |
 | The finished download | Its name, size and state are read back, to report the result | `background.js` 219–229 |
 | File name | From the picture's description or the page title | `offscreen.js` 195–201 |
-| File type setting | Stored with `chrome.storage.local` | `popup.js` 5 |
+| File type and repeat-alert settings | Stored locally with `chrome.storage.local` | `popup.js`, `background.js` |
+| Saved-picture memory | When repeat alerts are on, stores a visual fingerprint, file name, date and download number locally in `chrome.storage.local` for up to 500 saves from normal windows (oldest dropped). No page addresses, never synced, nothing from incognito windows. Cleared by "Forget these" in the popup or removed on Undo | `fingerprint.js`, `offscreen.js`, `background.js`, `popup.js` |
 | Whether the user agreed, and was asked | Stored with `chrome.storage.local` | `consent.js` 39, 44 and 46 |
 
 Nothing goes to the developer. There is no analytics code.
@@ -184,7 +185,7 @@ It must be `<all_urls>`, or `activeTab` has to be added for the snapshot. Stores
 | `downloads` | Yes: "Manage your downloads" | A download link cannot promise no Save As box, the "Saved Images" folder or a check that the file arrived |
 | `offscreen` | None listed | The service worker has no `URL.createObjectURL` ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/URL/createObjectURL_static), checked 23 December 2026) and cannot decode SVG through `Image` |
 | `scripting` | None listed | Cannot call into frames as written, register the content script after the user agrees, or add it to tabs already open |
-| `storage` | None listed | The record of the agreement, and the file type setting. The service worker and the content script both read the agreement, and neither can use the extension's `localStorage` |
+| `storage` | None listed | The record of the agreement, the file type and repeat-alert settings, and the local saved-picture fingerprints. The service worker and the content script both read the agreement, and neither can use the extension's `localStorage` |
 | `contextMenus` | None listed | The right-click item |
 | `declarativeNetRequestWithHostAccess` | None listed | Sites that check the Referer refuse the file. The retry from inside the page (`background.js` 195–201) is bound by the site's cross-origin rules, so it does not cover them all. How many sites this affects has not been measured |
 

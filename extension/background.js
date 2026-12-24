@@ -1,4 +1,4 @@
-importScripts('larger.js', 'consent.js');
+importScripts('larger.js', 'consent.js', 'fingerprint.js');
 const FOLDER = 'Saved Images';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -10,8 +10,8 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
 chrome.commands.onCommand.addListener((name, tab) => { if (name === 'save-image' && tab) saveFromTab(tab); });
 chrome.contextMenus.onClicked.addListener((_info, tab) => { if (tab) saveFromTab(tab, true); });
 chrome.runtime.onMessage.addListener((m, sender) => {
-  if (m.to === 'background' && m.op === 'store' && sender.tab && m.file?.url?.startsWith(`blob:${location.origin}/`)) store(sender.tab.id, m.file);
-  if (m.to === 'background' && m.op === 'undo' && sender.tab && Number.isInteger(m.id)) undo(sender.tab.id, m.id);
+  if (m.to === 'background' && m.op === 'store' && sender.tab && m.file?.url?.startsWith(`blob:${location.origin}/`)) store(sender.tab.id, m.file, sender.tab.incognito);
+  if (m.to === 'background' && m.op === 'undo' && sender.tab && Number.isInteger(m.id)) undo(sender.tab.id, m.id, sender.tab.incognito);
 });
 
 const call = async (tabId, frameId, method, ...args) => (await chrome.scripting.executeScript({
@@ -215,7 +215,7 @@ async function run(tab, useMenu) {
 
   const size = r.file && `${r.file.w} × ${r.file.h}`;
   const shotAction = r.screenshot ? [{ label: 'Save screenshot', file: r.screenshot }] : [];
-  if (r.status === 'ok') return { ...r, ...await store(tabId, r.file) };
+  if (r.status === 'ok') return { ...r, ...await store(tabId, r.file, tab.incognito) };
   if (r.status === 'low') await toast(tabId, { tone: 'warn', title: 'Low quality. Save anyway?', thumb: r.file.thumb,
     detail: r.soft ? `It's ${size}, but looks like a smaller picture that was stretched. No sharper version was found.`
       : `Only ${size}, stretched to fill a bigger space. No bigger version was found.`, actions: [{ label: 'Save anyway', file: r.file }] });
@@ -226,9 +226,53 @@ async function run(tab, useMenu) {
   return r;
 }
 
-async function store(tabId, file) {
+// Serializes writes to saved-picture memory so concurrent saves or Undo never overwrite each other.
+let savedQueue = Promise.resolve();
+const updateSaved = fn => savedQueue = savedQueue.catch(() => {}).then(async () => {
+  const { duplicates = true, savedPictures = [] } = await chrome.storage.local.get({ duplicates: true, savedPictures: [] });
+  const next = fn(Array.isArray(savedPictures) ? savedPictures : [], duplicates);
+  if (next) await chrome.storage.local.set({ savedPictures: next });
+});
+
+async function isKnownGone(id) {
+  if (!Number.isInteger(id)) return false;
+  try {
+    const [item] = await chrome.downloads.search({ id });
+    return !!item && item.byExtensionId === chrome.runtime.id && item.exists === false;
+  } catch { return false; }
+}
+
+async function checkDuplicate(file) {
+  try {
+    if (file.animated || file.w < FP_MIN_SIDE || file.h < FP_MIN_SIDE || file.w * file.h < FP_MIN_AREA) return null;
+    const { duplicates, savedPictures } = await chrome.storage.local.get({ duplicates: true, savedPictures: [] });
+    if (!duplicates) return null;
+    const fp = await Promise.race([
+      offscreen({ op: 'fingerprint', url: file.url, w: file.w, h: file.h }).catch(() => null),
+      sleep(1500).then(() => null)
+    ]);
+    if (!fp) return null;
+    const list = Array.isArray(savedPictures) ? savedPictures : [];
+    const goneIds = [];
+    let match = null;
+    for (const entry of list) {
+      if (!isSameFingerprint(fp, entry.fp)) continue;
+      if (await isKnownGone(entry.id)) { goneIds.push(entry.id); continue; }
+      match = entry;
+      break;
+    }
+    return { fp, match, goneIds };
+  } catch { return null; }
+}
+
+async function store(tabId, file, incognito) {
   try {
     const id = await chrome.downloads.download({ url: file.url, filename: `${FOLDER}/${file.name}`, conflictAction: 'uniquify', saveAs: false });
+    // Compute and check the fingerprint while the download runs, so saving is not delayed.
+    const dupJob = (async () => {
+      const isPrivate = incognito ?? ((await chrome.tabs.get(tabId).catch(() => null))?.incognito !== false);
+      return isPrivate ? null : checkDuplicate(file);
+    })();
     let item;
     for (let i = 0; i < 600; i++) {
       [item] = await chrome.downloads.search({ id });
@@ -236,11 +280,20 @@ async function store(tabId, file) {
       await sleep(50);
     }
     if (item?.state !== 'complete' || item.fileSize !== file.bytes) throw new Error(item?.error || 'incomplete');
+    const savedName = item.filename.split(/[\\/]/).pop();
+    const dup = await dupJob;
     const small = !file.screenshot && Math.max(file.w, file.h) < 400;
     await toast(tabId, { tone: 'good', title: file.screenshot ? 'Screenshot saved' : 'Saved', thumb: file.thumb,
-      detail: `${item.filename.split(/[\\/]/).pop()} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${file.cut ? ' · cut from a sheet of icons' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}`,
+      detail: `${savedName} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${file.cut ? ' · cut from a sheet of icons' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}`,
+      note: dup?.match ? formatDuplicateNotice(dup.match) : '',
       actions: [{ label: 'Undo', undo: id }] });
-    return { path: item.filename };
+    if (dup?.fp) {
+      const gone = new Set(dup.goneIds);
+      await updateSaved((list, duplicates) => duplicates
+        ? addSavedPicture(list.filter(e => !gone.has(e.id)), { fp: dup.fp, name: savedName, at: Date.now(), id })
+        : null).catch(() => {});
+    }
+    return { path: item.filename, ...dup?.match ? { duplicate: { name: dup.match.name, at: dup.match.at } } : {} };
   } catch (e) {
     // The browser's own setting wins over ours, so all we can do is point at it.
     const asked = /USER_CANCELED/.test(e);
@@ -251,12 +304,13 @@ async function store(tabId, file) {
 }
 
 // Deletes a picture we saved in the last few minutes, and nothing else.
-async function undo(tabId, id) {
+async function undo(tabId, id, incognito) {
   try {
     const [item] = await chrome.downloads.search({ id });
     if (item?.byExtensionId !== chrome.runtime.id || item.state !== 'complete' || Date.now() - Date.parse(item.endTime) > 300000) throw new Error('not a recent save');
     await chrome.downloads.removeFile(id);
     await chrome.downloads.erase({ id });
+    if (!incognito) await updateSaved(list => removeSavedPictureById(list, id)).catch(() => {});
     await toast(tabId, { tone: 'good', title: 'Deleted', detail: item.filename.split(/[\\/]/).pop() });
   } catch (e) {
     console.warn('PointSave undo:', e);

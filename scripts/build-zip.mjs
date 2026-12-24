@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 // Everything that ships from extension/. Add a new file here, or the build stops.
 const EXPECTED = [
-  'background.js', 'consent.js', 'content.js', 'encoder.js', 'larger.js', 'manifest.json',
+  'background.js', 'consent.js', 'content.js', 'encoder.js', 'fingerprint.js', 'larger.js', 'manifest.json',
   'offscreen.html', 'offscreen.js', 'popup.html', 'popup.js', 'welcome.html', 'welcome.js',
   'icons/128.png', 'icons/16.png', 'icons/32.png', 'icons/48.png'
 ];

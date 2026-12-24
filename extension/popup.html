@@ -3,6 +3,7 @@
 :root{color-scheme:light dark}body{width:270px;margin:0;padding:16px;font:14px/1.45 "Segoe UI",sans-serif}
 h1{font-size:16px;margin:0 0 8px}p{margin:0 0 12px}kbd{padding:1px 6px;border:1px solid #8888;border-radius:4px;font:inherit;font-weight:600}
 label{display:block;margin:6px 0}button{margin-top:10px;padding:6px 10px;font:inherit;cursor:pointer}
+.row{display:flex;align-items:center;gap:8px;margin:6px 0 4px}.row button{margin-top:0}.note{opacity:.75;font-size:13px}
 </style>
 <h1>PointSave</h1>
 <div id="isoff" hidden>
@@ -13,8 +14,10 @@ label{display:block;margin:6px 0}button{margin-top:10px;padding:6px 10px;font:in
 <p>Point at a picture and press <kbd id="key">Alt+S</kbd>, or right-click it and choose <b>Save image as PNG</b>.</p>
 <label><input type="radio" name="format" value="png"> Always save as PNG</label>
 <label><input type="radio" name="format" value="original"> Keep the site's original file</label>
+<label style="margin-top:10px"><input type="checkbox" id="duplicates"> Tell me if I already saved a picture</label>
+<div class="row"><button id="forget">Forget these</button><span id="forgotten" class="note" role="status"></span></div>
 <button id="folder">Open Downloads</button> <button id="keys">Change shortcut</button> <button id="settings">Download settings</button> <button id="turnoff">Turn off</button>
-<p style="margin:12px 0 0;opacity:.75;font-size:13px">Asked where to save every time? Turn that off in Download settings.</p>
+<p class="note" style="margin:12px 0 0">Asked where to save every time? Turn that off in Download settings.</p>
 </div>
 <p id="problem" role="alert" style="margin:0"></p>
 <script src="popup.js"></script></html>

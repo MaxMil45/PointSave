@@ -1,9 +1,36 @@
 // Downloads candidates, checks them against the screen, converts to PNG.
 chrome.runtime.onMessage.addListener((m, _sender, reply) => {
   if (m.to !== 'offscreen') return;
+  if (m.op === 'fingerprint') {
+    fingerprintBlobUrl(m.url, m.w, m.h).then(reply, () => reply(null));
+    return true;
+  }
   processJob(m.job).then(reply, e => { console.error(e); reply({ status: 'none', error: String(e?.stack || e) }); });
   return true;
 });
+
+// Computes a small visual fingerprint from an already-local blob: URL, capping decoded size.
+async function fingerprintBlobUrl(url, origW, origH) {
+  if (!url?.startsWith('blob:') || origW < FP_MIN_SIDE || origH < FP_MIN_SIDE || origW * origH < FP_MIN_AREA) return null;
+  try {
+    const blob = await (await fetch(url)).blob();
+    const k = Math.min(1, FP_MAX_DIM / Math.max(origW, origH));
+    const dw = Math.max(16, Math.round(origW * k)), dh = Math.max(16, Math.round(origH * k));
+    const c = canvas(dw, dh), g = c.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingQuality = 'high';
+    if (blob.type === 'image/svg+xml') {
+      const img = new Image();
+      img.src = URL.createObjectURL(blob);
+      try { await img.decode(); g.drawImage(img, 0, 0, dw, dh); }
+      finally { URL.revokeObjectURL(img.src); }
+    } else {
+      const pic = await createImageBitmap(blob, { resizeWidth: dw, resizeHeight: dh, resizeQuality: 'high' });
+      try { g.drawImage(pic, 0, 0, dw, dh); }
+      finally { pic.close(); }
+    }
+    return fingerprintFromRgba(g.getImageData(0, 0, dw, dh).data, dw, dh, origW, origH);
+  } catch { return null; }
+}
 
 const N = 48, BLOCK = 8;
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });

@@ -456,7 +456,7 @@
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   }
 
-  function toast({ tone, title, detail, thumb, actions = [] }) {
+  function toast({ tone, title, detail, note, thumb, actions = [] }) {
     toastHost?.remove();
     const css = (el, s) => { el.style.cssText = s; return el; };
     const make = tag => document.createElementNS('http://www.w3.org/1999/xhtml', tag); // the page may be a bare SVG file
@@ -472,6 +472,11 @@
     const h = css(make('div'), 'font-weight:600'); h.textContent = title;
     const d = css(make('div'), 'opacity:.8;font-size:13px;overflow-wrap:anywhere'); d.textContent = detail || '';
     text.append(h, d);
+    if (note) {
+      const n = css(make('div'), 'margin-top:4px;font-size:13px;color:#fcd34d;overflow-wrap:anywhere');
+      n.textContent = note;
+      text.append(n);
+    }
     for (const a of actions) {
       const b = css(make('button'), 'margin:8px 8px 0 0;padding:5px 10px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:600 13px "Segoe UI",sans-serif;cursor:pointer');
       b.textContent = a.label;

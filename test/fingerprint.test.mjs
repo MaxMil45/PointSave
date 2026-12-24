@@ -1,0 +1,277 @@
+// Unit tests for perceptual fingerprinting and saved-picture duplicate alerts.
+// Usage: node test/fingerprint.test.mjs
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const readExt = name => fs.readFileSync(new URL(`../extension/${name}`, import.meta.url), 'utf8');
+const fp = new Function(readExt('fingerprint.js') + `; return {
+  FP_MAX_STORED, fingerprintFromRgba, compareFingerprints, isSameFingerprint,
+  formatSavedDate, formatDuplicateNotice, addSavedPicture, removeSavedPictureById
+};`)();
+
+// Deterministic synthetic RGBA scene generator (pure JS, no external dependencies).
+function makeScene(seed, w = 160, h = 120, { shiftX = 0, shiftY = 0, mirrorX = false, mirrorY = false, recolour = null, badge = null, barTop = 0 } = {}) {
+  const rgba = new Uint8Array(w * h * 4);
+  let s = seed >>> 0;
+  const rnd = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const shapes = Array.from({ length: 18 }, () => ({
+    x: rnd() * w, y: rnd() * h, rx: 10 + rnd() * 35, ry: 10 + rnd() * 30,
+    r: Math.floor(rnd() * 255), g: Math.floor(rnd() * 255), b: Math.floor(rnd() * 255)
+  }));
+  const skyR = Math.floor(rnd() * 140) + 60, skyG = Math.floor(rnd() * 140) + 60, skyB = Math.floor(rnd() * 140) + 80;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const sx = (mirrorX ? w - 1 - x : x) + shiftX;
+      const sy = (mirrorY ? h - 1 - y : y) + shiftY;
+      let r = Math.max(0, Math.min(255, skyR + (sy / h) * 60 - (sx / w) * 20));
+      let g = Math.max(0, Math.min(255, skyG + (sy / h) * 40));
+      let b = Math.max(0, Math.min(255, skyB - (sy / h) * 50));
+      if (sy > h * 0.55 + Math.sin(sx * 0.05 + seed) * 14) { r = 40 + (seed % 70); g = 90 + (seed % 60); b = 55; }
+      for (const sh of shapes) {
+        const dx = (sx - sh.x) / sh.rx, dy = (sy - sh.y) / sh.ry;
+        if (dx * dx + dy * dy <= 1) { r = sh.r; g = sh.g; b = sh.b; }
+      }
+      if (badge !== null) {
+        // Shared rounded-frame template with different centre glyph
+        const inFrame = x >= 12 && x < w - 12 && y >= 12 && y < h - 12;
+        r = inFrame ? 45 : 245; g = inFrame ? 115 : 245; b = inFrame ? 215 : 248;
+        const cx = x - w / 2, cy = y - h / 2;
+        const hit = badge === 0 ? (Math.abs(cx) < 10 && Math.abs(cy) < 28) || (Math.abs(cy) < 10 && Math.abs(cx) < 28)
+          : (Math.hypot(cx, cy) < 26 && Math.hypot(cx, cy) > 13);
+        if (hit) { r = 255; g = 255; b = 255; }
+      }
+      if (barTop && y >= 6 && y < 22) {
+        // Simulated caption blocks at top
+        const cell = Math.floor((x + barTop * 19) / 14) % 3;
+        if (cell === 0 && x > 14 && x < w - 14) { r = 255; g = 255; b = 255; }
+        else if (cell === 1 && x > 14 && x < w - 14) { r = 10; g = 10; b = 10; }
+      }
+      if (recolour === 'gray') { const lum = Math.round(0.299 * r + 0.587 * g + 0.114 * b); r = g = b = lum; }
+      else if (recolour === 'swap') { [r, b] = [b, r]; }
+      else if (recolour === 'tint') { r = Math.min(255, r * 1.2 + 25); g *= 0.85; b *= 0.55; }
+      const p = (y * w + x) * 4;
+      rgba[p] = r; rgba[p + 1] = g; rgba[p + 2] = b; rgba[p + 3] = 255;
+    }
+  }
+  return rgba;
+}
+
+function resizeRgba(src, sw, sh, dw, dh) {
+  const out = new Uint8Array(dw * dh * 4);
+  const sx = sw / dw, sy = sh / dh;
+  for (let dy = 0; dy < dh; dy++) {
+    const y0 = dy * sy, y1 = (dy + 1) * sy;
+    const iy0 = Math.floor(y0), iy1 = Math.min(sh - 1, Math.floor(y1 - 1e-9));
+    for (let dx = 0; dx < dw; dx++) {
+      const x0 = dx * sx, x1 = (dx + 1) * sx;
+      const ix0 = Math.floor(x0), ix1 = Math.min(sw - 1, Math.floor(x1 - 1e-9));
+      let r = 0, g = 0, b = 0, a = 0, area = 0;
+      for (let iy = iy0; iy <= iy1; iy++) {
+        const wy = Math.min(iy + 1, y1) - Math.max(iy, y0);
+        for (let ix = ix0; ix <= ix1; ix++) {
+          const w = (Math.min(ix + 1, x1) - Math.max(ix, x0)) * wy;
+          const p = (iy * sw + ix) * 4;
+          r += src[p] * w; g += src[p + 1] * w; b += src[p + 2] * w; a += src[p + 3] * w; area += w;
+        }
+      }
+      const o = (dy * dw + dx) * 4;
+      out[o] = Math.round(r / area); out[o + 1] = Math.round(g / area);
+      out[o + 2] = Math.round(b / area); out[o + 3] = Math.round(a / area);
+    }
+  }
+  return out;
+}
+
+test('matches resized and mildly recompressed copies of the same picture', () => {
+  const base = makeScene(42, 200, 150);
+  const fBase = fp.fingerprintFromRgba(base, 200, 150);
+  assert.ok(fBase);
+  for (const [dw, dh] of [[50, 38], [100, 75], [300, 225], [400, 300]]) {
+    const scaled = resizeRgba(base, 200, 150, dw, dh);
+    const fScaled = fp.fingerprintFromRgba(scaled, dw, dh);
+    assert.ok(fScaled, `${dw}x${dh} should fingerprint`);
+    assert.ok(fp.isSameFingerprint(fBase, fScaled), `${dw}x${dh} should match`);
+  }
+  // Mild lossy-like pixel jitter (+/- 6)
+  const noisy = Uint8Array.from(base, (v, i) => i % 4 === 3 ? v : Math.max(0, Math.min(255, v + ((i * 17) % 13) - 6)));
+  assert.ok(fp.isSameFingerprint(fBase, fp.fingerprintFromRgba(noisy, 200, 150)));
+});
+
+test('makes no claim for flat, near-blank, smooth gradient, transparent or tiny pictures', () => {
+  const solid = new Uint8Array(120 * 80 * 4).fill(255);
+  assert.equal(fp.fingerprintFromRgba(solid, 120, 80), null);
+
+  const clear = new Uint8Array(120 * 80 * 4);
+  assert.equal(fp.fingerprintFromRgba(clear, 120, 80), null);
+
+  const grad = new Uint8Array(120 * 80 * 4);
+  for (let y = 0; y < 80; y++) for (let x = 0; x < 120; x++) {
+    const p = (y * 120 + x) * 4, v = 30 + Math.round((y / 79) * 180);
+    grad[p] = grad[p + 1] = grad[p + 2] = v; grad[p + 3] = 255;
+  }
+  assert.equal(fp.fingerprintFromRgba(grad, 120, 80), null);
+
+  const tiny = makeScene(7, 24, 24);
+  assert.equal(fp.fingerprintFromRgba(tiny, 24, 24), null);
+  assert.equal(fp.fingerprintFromRgba(makeScene(7, 36, 36), 36, 36), null); // area 1296 < 1600
+});
+
+test('rejects hard near-misses: mirrored, recoloured, shifted scene, template icons and different captions', () => {
+  const base = fp.fingerprintFromRgba(makeScene(101, 160, 120), 160, 120);
+  assert.equal(fp.isSameFingerprint(base, fp.fingerprintFromRgba(makeScene(101, 160, 120, { mirrorX: true }), 160, 120)), false);
+  assert.equal(fp.isSameFingerprint(base, fp.fingerprintFromRgba(makeScene(101, 160, 120, { mirrorY: true }), 160, 120)), false);
+  assert.equal(fp.isSameFingerprint(base, fp.fingerprintFromRgba(makeScene(101, 160, 120, { recolour: 'gray' }), 160, 120)), false);
+  assert.equal(fp.isSameFingerprint(base, fp.fingerprintFromRgba(makeScene(101, 160, 120, { recolour: 'swap' }), 160, 120)), false);
+  assert.equal(fp.isSameFingerprint(base, fp.fingerprintFromRgba(makeScene(101, 160, 120, { recolour: 'tint' }), 160, 120)), false);
+  assert.equal(fp.isSameFingerprint(base, fp.fingerprintFromRgba(makeScene(101, 160, 120, { shiftX: 16, shiftY: 8 }), 160, 120)), false);
+  assert.equal(fp.isSameFingerprint(base, fp.fingerprintFromRgba(makeScene(101, 160, 120), 160, 120, 200, 120)), false);
+
+  const iconA = fp.fingerprintFromRgba(makeScene(1, 128, 128, { badge: 0 }), 128, 128);
+  const iconB = fp.fingerprintFromRgba(makeScene(1, 128, 128, { badge: 1 }), 128, 128);
+  assert.ok(iconA && iconB);
+  assert.equal(fp.isSameFingerprint(iconA, iconB), false);
+
+  const memeA = fp.fingerprintFromRgba(makeScene(55, 160, 120, { barTop: 1 }), 160, 120);
+  const memeB = fp.fingerprintFromRgba(makeScene(55, 160, 120, { barTop: 2 }), 160, 120);
+  assert.ok(memeA && memeB);
+  assert.equal(fp.isSameFingerprint(memeA, memeB), false);
+});
+
+test('cap drops oldest entries and undo removal drops only the target id', () => {
+  let list = [];
+  for (let i = 1; i <= 5; i++) list = fp.addSavedPicture(list, { id: i, name: `p${i}.png`, at: i * 1000, fp: {} }, 3);
+  assert.deepEqual(list.map(e => e.id), [3, 4, 5]);
+  assert.deepEqual(fp.removeSavedPictureById(list, 4).map(e => e.id), [3, 5]);
+});
+
+// Loads background.js in an isolated VM with stubbed chrome.* APIs to test store() and undo() end-to-end.
+function loadBackground({ fpForUrl, downloadState = () => 'complete' } = {}) {
+  const storage = {};
+  const downloads = new Map();
+  let nextDl = 1;
+  const toasts = [];
+  const chrome = {
+    runtime: {
+      id: 'ext-id',
+      lastError: null,
+      getURL: f => `chrome-extension://ext-id/${f}`,
+      onInstalled: { addListener() {} },
+      onMessage: { addListener() {} },
+      sendMessage: async m => m.to === 'offscreen' && m.op === 'fingerprint' ? fpForUrl(m.url) : null
+    },
+    contextMenus: { removeAll: async () => {}, create() {}, onClicked: { addListener() {} } },
+    commands: { onCommand: { addListener() {} } },
+    declarativeNetRequest: { getSessionRules: async () => [], updateSessionRules: async () => {} },
+    offscreen: { hasDocument: async () => true, createDocument: async () => {} },
+    action: { setBadgeText: async () => {}, setTitle: async () => {} },
+    tabs: { get: async id => ({ id, incognito: id === 99 }), query: async () => [] },
+    scripting: {
+      getRegisteredContentScripts: async () => [],
+      registerContentScripts: async () => {},
+      unregisterContentScripts: async () => {},
+      executeScript: async ({ args }) => {
+        if (args?.[0] === 'toast') toasts.push(args[1][0]);
+        return [{ result: true }];
+      }
+    },
+    storage: {
+      local: {
+        get: async keys => {
+          if (typeof keys === 'string') return { [keys]: storage[keys] };
+          const out = {};
+          for (const [k, def] of Object.entries(keys)) out[k] = k in storage ? structuredClone(storage[k]) : structuredClone(def);
+          return out;
+        },
+        set: async obj => { Object.assign(storage, structuredClone(obj)); },
+        remove: async k => { delete storage[k]; }
+      }
+    },
+    downloads: {
+      download: async ({ filename }) => {
+        const state = downloadState();
+        if (state === 'USER_CANCELED') throw new Error('USER_CANCELED');
+        const id = nextDl++;
+        const base = filename.split('/').pop();
+        downloads.set(id, { id, filename: `C:\\Downloads\\Saved Images\\${base}`, state, fileSize: 1234, exists: true, byExtensionId: 'ext-id', endTime: new Date().toISOString() });
+        return id;
+      },
+      search: async ({ id }) => downloads.has(id) ? [{ ...downloads.get(id) }] : [],
+      removeFile: async id => { const d = downloads.get(id); if (d) d.exists = false; },
+      erase: async ({ id }) => { downloads.delete(id); }
+    }
+  };
+  const ctx = vm.createContext({
+    chrome, console, setTimeout, clearTimeout, URL, location: { origin: 'chrome-extension://ext-id' },
+    importScripts: (...files) => { for (const f of files) vm.runInContext(readExt(f), ctx); }
+  });
+  vm.runInContext(readExt('background.js'), ctx);
+  return { ctx, storage, downloads, toasts };
+}
+
+test('store() notifies on repeat, skips gone files, respects incognito, off switch, Undo and silent errors', async () => {
+  const f1 = fp.fingerprintFromRgba(makeScene(12, 160, 120), 160, 120);
+  const f1Small = fp.fingerprintFromRgba(resizeRgba(makeScene(12, 160, 120), 160, 120, 80, 60), 80, 60);
+  const map = new Map([['blob:1', f1], ['blob:2', f1Small]]);
+  let failDownload = false;
+  const { ctx, storage, downloads, toasts } = loadBackground({
+    fpForUrl: u => { if (u === 'blob:boom') throw new Error('decode failed'); return map.get(u) ?? null; },
+    downloadState: () => failDownload ? 'USER_CANCELED' : 'complete'
+  });
+
+  // 1. Failed save records nothing.
+  failDownload = true;
+  await ctx.store(1, { url: 'blob:1', name: 'fox.png', bytes: 1234, w: 160, h: 120 }, false);
+  assert.equal(storage.savedPictures, undefined);
+  failDownload = false;
+
+  // 2. First real save succeeds, shows no repeat note, stores only fp/name/at/id (no URL).
+  await ctx.store(1, { url: 'blob:1', name: 'fox.png', bytes: 1234, w: 160, h: 120 }, false);
+  assert.equal(toasts.at(-1).note, '');
+  assert.equal(storage.savedPictures.length, 1);
+  assert.deepEqual(Object.keys(storage.savedPictures[0]).sort(), ['at', 'fp', 'id', 'name']);
+
+  // 3. Incognito tab neither shows a repeat note nor stores anything.
+  await ctx.store(99, { url: 'blob:2', name: 'fox-copy.png', bytes: 1234, w: 80, h: 60 }, true);
+  assert.equal(toasts.at(-1).note, '');
+  assert.equal(storage.savedPictures.length, 1);
+
+  // 4. Repeat save in normal tab still saves and adds "You already have this one" with earlier name and date.
+  const res = await ctx.store(1, { url: 'blob:2', name: 'fox-small.png', bytes: 1234, w: 80, h: 60 }, false);
+  assert.ok(res.path.endsWith('fox-small.png'));
+  assert.match(toasts.at(-1).note, /^You already have this one — you saved this on .+ as fox\.png$/);
+  assert.equal(storage.savedPictures.length, 2);
+
+  // 5. Undo removes the second entry; erasing download record #1 leaves existence unknown -> still uses "you saved this on <date>".
+  const secondId = storage.savedPictures[1].id;
+  await ctx.undo(1, secondId, false);
+  assert.equal(storage.savedPictures.length, 1);
+  downloads.delete(storage.savedPictures[0].id);
+  await ctx.store(1, { url: 'blob:2', name: 'fox-again.png', bytes: 1234, w: 80, h: 60 }, false);
+  assert.match(toasts.at(-1).note, /^You already have this one — you saved this on .+ as fox\.png$/);
+
+  // 6. Earlier files known to be gone (exists: false) -> says nothing.
+  for (const e of storage.savedPictures) downloads.set(e.id, { id: e.id, byExtensionId: 'ext-id', exists: false, state: 'complete' });
+  await ctx.store(1, { url: 'blob:1', name: 'fox-fresh.png', bytes: 1234, w: 160, h: 120 }, false);
+  assert.equal(toasts.at(-1).note, '');
+
+  // 7. Turning duplicates off stops both alerts and recording.
+  storage.duplicates = false;
+  const countBefore = storage.savedPictures.length;
+  await ctx.store(1, { url: 'blob:1', name: 'fox-quiet.png', bytes: 1234, w: 160, h: 120 }, false);
+  assert.equal(toasts.at(-1).note, '');
+  assert.equal(storage.savedPictures.length, countBefore);
+  storage.duplicates = true;
+
+  // 8. Animated image makes no claim and is not recorded.
+  await ctx.store(1, { url: 'blob:1', name: 'anim.gif', bytes: 1234, w: 160, h: 120, animated: true }, false);
+  assert.equal(toasts.at(-1).note, '');
+  assert.equal(storage.savedPictures.length, countBefore);
+
+  // 9. Offscreen fingerprint failure fails silently to a normal save.
+  const silent = await ctx.store(1, { url: 'blob:boom', name: 'safe.png', bytes: 1234, w: 160, h: 120 }, false);
+  assert.ok(silent.path.endsWith('safe.png'));
+  assert.equal(toasts.at(-1).title, 'Saved');
+  assert.equal(toasts.at(-1).note, '');
+});
