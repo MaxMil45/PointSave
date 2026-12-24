@@ -48,8 +48,11 @@ export async function firstrun(name, exe) {
     }
   };
   const isWorker = t => t.type() === 'service_worker' && t.url().endsWith('background.js');
-  const worker = async (old) => {
-    target = await browser.waitForTarget(t => isWorker(t) && t !== old, { timeout: 15000 });
+  // Workers from before a reload stay in the browser's list, but never answer.
+  const used = new Set();
+  const worker = async () => {
+    target = await browser.waitForTarget(t => isWorker(t) && !used.has(t), { timeout: 15000 });
+    used.add(target);
     sw = await target.worker();
     await until(() => sw.evaluate(() => typeof saveFromTab === 'function' && !!chrome.scripting));
   };
@@ -65,10 +68,9 @@ export async function firstrun(name, exe) {
   };
   // As pressing reload on the extensions page does, which the browser treats as an update.
   const reload = async () => {
-    const old = target;
     sw.evaluate(() => chrome.runtime.reload()).catch(() => {});
     await wait(1000);
-    await worker(old);
+    await worker();
     await wait(1000);
   };
 
@@ -149,9 +151,10 @@ export async function firstrun(name, exe) {
     const welcome = await (await browser.waitForTarget(t => t.url().endsWith('/welcome.html'), { timeout: 5000 }).catch(() => null))?.page();
     const asks = welcome && await welcome.bringToFront().then(() => welcome.waitForSelector('#agree', { visible: true, timeout: 5000 })).then(() => welcome.evaluate(() => ({
       on: document.getElementById('on').checkVisibility(),
+      updated: document.getElementById('updated').checkVisibility(),
       above: document.getElementById('disclosure').getBoundingClientRect().bottom <= document.getElementById('agree').getBoundingClientRect().top
     }))).catch(e => String(e));
-    ok('the welcome page asks first, with what it handles above the button', asks?.above && !asks.on, asks);
+    ok('the welcome page asks first, with what it handles above the button', asks?.above && !asks.on && !asks.updated, asks);
 
     await savesNothing('the shortcut before agreement opens the welcome page and saves nothing', early);
     await closeWelcome();
@@ -239,6 +242,8 @@ export async function firstrun(name, exe) {
     await forget();
     await reload();
     ok('an update with no stored agreement opens the welcome page', !!await until(async () => (await welcomeTabs()).length === 1));
+    const again = await (await browser.waitForTarget(t => t.url().endsWith('/welcome.html'), { timeout: 5000 })).page();
+    ok('which says why it is off', !!await again.waitForSelector('#updated', { visible: true, timeout: 5000 }).catch(() => null));
     ok('and leaves it off', !(await registered()).length && !(await runsIn(await open())).includes(true));
     await closeWelcome();
     await reload();
