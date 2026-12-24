@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="x-dns-prefetch-control" content="off">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PointSave — Save web pictures as PNG in Chrome and Edge</title>
+  <meta name="description" content="Point at a picture and press Alt+S. PointSave looks for a larger copy, checks it against your screen and saves a PNG. Free and open source.">
+  <meta property="og:title" content="PointSave — Save web pictures as PNG in Chrome and Edge">
+  <meta property="og:description" content="Point at a picture and press Alt+S. PointSave looks for a larger copy, checks it against your screen and saves a PNG. Free and open source.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="PointSave">
+  <meta property="og:url" content="https://maxmil45.github.io/PointSave/">
+  <meta property="og:image" content="https://maxmil45.github.io/PointSave/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="PointSave: point at it, save as PNG">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="icon.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="demo.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="index.html"><img src="icon.png" width="40" height="40" alt="">PointSave</a>
+      <nav aria-label="Main">
+        <a href="#how">How it works</a>
+        <a href="#compare">Compare</a>
+        <a href="#install">Install</a>
+        <a href="privacy.html">Privacy</a>
+      </nav>
+      <a class="source" href="https://github.com/MaxMil45/PointSave">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="currentColor">
+          <path d="M9.3 23.5a11.8 11.8 0 1 1 5.4 0c-.5.1-.7-.2-.7-.5v-3.2c0-.9-.3-1.5-.6-1.8 2.8-.3 5.6-1.3 5.6-6.1 0-1.3-.4-2.4-1.2-3.2.1-.3.5-1.6-.2-3.2 0 0-1-.3-3.3 1a10 10 0 0 0-5.4 0c-2.4-1.3-3.4-1-3.4-1-.6 1.6-.2 2.9-.1 3.2-.8.8-1.3 1.9-1.3 3.2 0 4.8 2.9 5.8 5.6 6.1-.3.3-.5.7-.6 1.3-2.4 1-3.4-1.1-3.4-1.1-.6-1.1-1.6-1.2-1.6-1.2-1-.1 0 .7 0 .7 1 .5 1.2 1.5 1.2 1.5.7 1.9 2.7 1.8 3.8 1.5V23c0 .3-.2.6-.7.5"/>
+        </svg>
+        GitHub <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="headline">
+      <div class="intro">
+        <p class="browsers">
+          Free extension for Chrome &amp; Edge
+        </p>
+        <h1 id="headline">Point at it.<br>Save as <span>PNG.</span></h1>
+        <p class="lead">Hover over a picture and press <span class="keys"><kbd>Alt</kbd> + <kbd>S</kbd></span>. PointSave looks for the largest matching copy and saves it to <strong>Downloads\Saved Images</strong>.</p>
+        <div class="actions">
+          <a class="download" href="https://github.com/MaxMil45/PointSave/releases/latest">
+            <svg viewBox="0 0 24 24" aria-hidden="true" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>
+            </svg>
+            Download PointSave
+          </a>
+          <a href="#install">Install guide <span aria-hidden="true">↓</span></a>
+        </div>
+        <p class="licence">Open source <span>·</span> MIT licence <span>·</span> No account</p>
+      </div>
+
+      <div class="demo">
+        <div class="prints">
+          <div class="selection">
+            <img id="picture" src="Stillwater.svg" alt="Stillwater" aria-description="A red canoe on an alpine lake at sunset" width="1600" height="1060">
+            <i aria-hidden="true"></i>
+            <div class="pointer" aria-hidden="true">
+              <svg viewBox="0 0 80 84" width="80" height="84" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11 6l57 43-24 4 13 22-13 6-12-24-15 17z" fill="white" stroke="#101e36" stroke-width="5"/>
+              </svg>
+              <div><kbd>Alt</kbd> + <kbd>S</kbd></div>
+            </div>
+          </div>
+          <div role="status" class="result"></div>
+        </div>
+        <div class="controls" hidden>
+          <button type="button" aria-describedby="note">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M5 4q0-2 2-1l14 8q2 1 0 2L7 21q-2 1-2-1z"/></svg>
+            <span>Try demo</span>
+          </button>
+          <span id="note">In-page simulation</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="tint" id="how">
+      <div class="wrap split">
+        <div>
+          <h2>How it works</h2>
+          <ol class="steps">
+            <li><h3>Point at the picture</h3>
+              Press <strong>Alt+S</strong> or right-click and choose <strong>Save image as PNG</strong>. PointSave looks through the layers under your pointer, even for a background or a picture inside a frame.</li>
+            <li><h3>PointSave checks the match</h3>
+              It tries larger copies and compares them with a temporary snapshot of your tab. If it’s unsure or the picture looks stretched, you decide whether to save.</li>
+            <li><h3>Find it in Saved Images</h3>
+              By default, PointSave converts still WebP, AVIF and JPG files to PNG at full size. It keeps existing PNGs intact and preserves animations it recognises.</li>
+          </ol>
+        </div>
+
+        <fieldset class="gallery">
+          <legend class="sr">Choose an extension screenshot</legend>
+          <input class="sr" type="radio" id="success" name="example" checked>
+          <label for="success">Saved</label>
+          <input class="sr" type="radio" id="warning" name="example">
+          <label for="warning">Quality warning</label>
+          <figure>
+            <a href="saved.webp"><img width="1827" height="1053" src="saved.webp" alt="Open full screenshot of PointSave saving Amber ridge.png at 2400 × 1600"></a>
+            <figcaption>The full 2400 × 1600 picture, saved from a small preview.</figcaption>
+          </figure>
+          <figure>
+            <a href="blurry.webp"><img width="1827" height="1053" src="blurry.webp" alt="Open full screenshot of PointSave asking whether to save the stretched 120 × 80 image"></a>
+            <figcaption>Only a stretched 120 × 80 copy was available. You can still save it.</figcaption>
+          </figure>
+          <p>Real screenshots on a demo gallery. Pointers added afterwards.</p>
+        </fieldset>
+      </div>
+    </section>
+
+    <section class="wrap block" id="compare">
+      <h2>When is “Save image as” enough?</h2>
+      <p>For an easy-to-reach picture in the format you want, the browser is often all you need.</p>
+      <table>
+        <thead><tr><th scope="col">Feature</th><th scope="col">Browser</th><th scope="col">PointSave</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Setup</th><td>Built in. No extra permissions.</td><td>Manual install with access to all sites.</td></tr>
+          <tr><th scope="row">File type</th><td>Usually keeps the exact file the site sends.</td><td>PNG by default for still images. You can choose the site’s format.</td></tr>
+          <tr><th scope="row">Size</th><td>Saves the version served for that image.</td><td>Looks for larger copies of the same picture.</td></tr>
+          <tr><th scope="row">Hidden layers</th><td>A link or overlay can get in the way.</td><td>Checks behind layers without clicking the page.</td></tr>
+          <tr><th scope="row">Destination</th><td>Choose a name and location as you save.</td><td>Uses Saved Images in your downloads folder by default.</td></tr>
+        </tbody>
+      </table>
+      <details>
+        <summary>Where PointSave has limits</summary>
+        <ul>
+          <li>It can’t run on internal browser pages or extension stores.</li>
+          <li>Heavy shading on a plain picture or a notice covering most of it can make a match uncertain. PointSave may ask first. It can’t straighten a picture tilted in 3D.</li>
+          <li>It often misses stretching below about three times the original size. It can also mistake a very soft photograph for a stretched copy.</li>
+          <li>If it can’t get the picture, for instance from a protected video, it may offer a labelled screenshot of the visible area instead.</li>
+          <li>If your browser asks where to save each file, it will still ask. The PointSave popup links to your download settings.</li>
+        </ul>
+      </details>
+    </section>
+
+    <section id="install" class="tint">
+      <div class="wrap split">
+        <div>
+          <h2>Install PointSave</h2>
+          <p>For Chrome or Edge 119 and later. Install it manually from the GitHub release.</p>
+          <a class="download" href="https://github.com/MaxMil45/PointSave/releases/latest">
+            <svg viewBox="0 0 24 24" aria-hidden="true" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>
+            </svg>
+            Download PointSave
+          </a>
+        </div>
+        <div>
+          <ol class="steps">
+            <li>Download <strong>PointSave.zip</strong> and unzip it somewhere you’ll keep it.</li>
+            <li>Open <code>chrome://extensions</code> or <code>edge://extensions</code> in the address bar. Turn on <strong>Developer mode</strong>.</li>
+            <li>Click <strong>Load unpacked</strong> and choose the unzipped <strong>PointSave</strong> folder.</li>
+            <li>Refresh any tabs that were already open.</li>
+          </ol>
+          <p>Click the PointSave icon to change the shortcut or keep the site’s original file type.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap split privacy">
+      <div>
+        <h2>Privacy at a glance</h2>
+        <a href="privacy.html">Read the privacy policy <span aria-hidden="true">→</span></a>
+      </div>
+      <p>PointSave needs access to all sites to find pictures under your pointer. The screen check stays on your device. When you ask to save, it can request pictures from other sites, including guesses for larger copies. There’s no PointSave server, account or tracking.</p>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="index.html"><img src="icon.png" alt="" width="30" height="30">PointSave</a>
+    <a href="https://github.com/MaxMil45/PointSave/blob/main/LICENSE">MIT licence</a>
+    <a href="https://github.com/MaxMil45/PointSave">Source code</a>
+    <a href="https://github.com/MaxMil45/PointSave/issues">Report an issue</a>
+    <a href="privacy.html">Privacy policy</a>
+  </footer>
+</body>
+</html>
