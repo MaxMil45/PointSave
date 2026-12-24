@@ -17,12 +17,12 @@ Press **Alt+C** to copy a PNG without saving a file. If the browser needs a clic
 
 ## What it does
 
-- **Saves a PNG.** WebP, AVIF and JPG are converted at full size. PNGs are kept exactly as they are, and animations stay animated.
+- **Saves a PNG by default.** Choose PNG, Original file, JPG or WebP in the popup. The right-click item follows your choice. Matching files and animations keep their original bytes. JPG turns transparent areas white. If a JPG or WebP conversion fails, PointSave tells you and uses PNG. Copy always gives you a PNG.
 - **Looks for the biggest version.** It tries the larger copies a page lists, and likely addresses for others.
 - **Checks before it saves.** The file is compared with what is on your screen. If it can't confirm a match, it asks. When there are several possibilities, pick from up to three previews with a click or use the arrow keys and Enter. Escape dismisses the chooser.
 - **Reaches awkward pictures.** Backgrounds, pictures under invisible layers, ads inside frames, tilted pictures, and single icons from a sheet.
 - **Never clicks the page.** No ads opened, and no Save As box from PointSave.
-- **Tells you when it can't.** Blurry copies get a warning, and videos get a screenshot labelled as one.
+- **Tells you when it can't.** Blurry copies get a warning. When the file is unavailable, choose **Save screenshot** to save the visible picture area in one click, or **Crop** to select a smaller part. Drag the handles or move the box. Arrows move it, Shift+arrows resize it, Enter saves and Escape cancels. The editor expires after two minutes.
 - **Tells you when you already have it.** Spots pictures you saved before, even in another size or file format, without stopping the save.
 
 ![A warning that the only copy is small and stretched, with a Save anyway button](docs/blurry.png)
@@ -34,7 +34,7 @@ Press **Alt+C** to copy a PNG without saving a file. If the browser needs a clic
 3. Click **Load unpacked** and choose the unzipped `PointSave` folder.
 4. PointSave opens a page saying what it reads and stores. Choose **Agree and turn on**. It does nothing on any page until you do.
 
-Click the PointSave icon for **Recent saves**. Choose **Show in folder** to find a file. You can also change either shortcut, keep the site's original file type, manage repeat alerts or turn PointSave off.
+Click the PointSave icon for **Recent saves**. Choose **Show in folder** to find a file. You can also change either shortcut, change the file type, manage repeat alerts or turn PointSave off.
 
 Turn on **A folder per website** to save in a folder named after the top page’s hostname, such as `Saved Images\example.com\`. This leaves the site name in the file path and the browser’s download record. It’s off by default. Pages without a hostname and incognito saves always use the plain folder.
 
@@ -85,7 +85,7 @@ The tests expect Windows with Chrome and Edge in their usual folders. Set `SHARD
 | `extension/offscreen.js` | Downloads versions, compares them, picks the best |
 | `extension/larger.js` | Guesses where bigger copies live |
 | `extension/fingerprint.js` | Computes visual fingerprints and checks for earlier saves |
-| `extension/encoder.js` | Converts to PNG |
+| `extension/encoder.js` | Encodes PNG, JPG and WebP |
 
 After changing the code, press reload on the PointSave card, then refresh any open tabs.
 

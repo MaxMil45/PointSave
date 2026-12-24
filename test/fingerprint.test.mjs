@@ -151,14 +151,14 @@ function loadBackground({ fpForUrl, downloadState = () => 'complete' } = {}) {
   const storage = {};
   const downloads = new Map();
   let nextDl = 1;
-  const toasts = [];
+  const toasts = [], listeners = [];
   const chrome = {
     runtime: {
       id: 'ext-id',
       lastError: null,
       getURL: f => `chrome-extension://ext-id/${f}`,
       onInstalled: { addListener() {} },
-      onMessage: { addListener() {} },
+      onMessage: { addListener: fn => listeners.push(fn) },
       sendMessage: async m => m.to === 'offscreen' && m.op === 'fingerprint' ? fpForUrl(m.url) : null
     },
     contextMenus: { removeAll: async () => {}, create() {}, onClicked: { addListener() {} } },
@@ -177,6 +177,7 @@ function loadBackground({ fpForUrl, downloadState = () => 'complete' } = {}) {
       }
     },
     storage: {
+      onChanged: { addListener() {} },
       local: {
         get: async keys => {
           if (typeof keys === 'string') return { [keys]: storage[keys] };
@@ -207,8 +208,46 @@ function loadBackground({ fpForUrl, downloadState = () => 'complete' } = {}) {
     importScripts: (...files) => { for (const f of files) vm.runInContext(readExt(f), ctx); }
   });
   vm.runInContext(readExt('background.js'), ctx);
-  return { ctx, storage, downloads, toasts };
+  return { ctx, storage, downloads, toasts, listeners };
 }
+
+test('right-click labels follow the chosen format', () => {
+  const { ctx } = loadBackground();
+  assert.deepEqual([undefined, 'png', 'original', 'jpg', 'webp'].map(ctx.menuTitle),
+    ['Save image as PNG', 'Save image as PNG', 'Save original image', 'Save image as JPG', 'Save image as WebP']);
+});
+
+test('crop actions require a current token and document and intersect the picture bounds', async () => {
+  const { ctx, storage, listeners } = loadBackground();
+  storage.agreed = true;
+  const tab = { id: 1, incognito: false }, file = { screenshot: true, w: 300, h: 200 };
+  const offers = vm.runInContext('offers', ctx);
+  const calls = [];
+  ctx.offscreen = async m => { calls.push(m); return m.op === 'preview' ? 'preview' : null; };
+  await ctx.toast(tab.id, { actions: [{ crop: file, label: 'Crop' }] });
+  const send = (token, op, documentId = 'doc', frameId = 0) => new Promise(resolve => {
+    const m = { to: 'background', index: 0, token, op, rect: { x: -12, y: 3, w: 90, h: 2000 } };
+    if (!listeners.some(fn => fn(m, { tab, id: 'ext-id', frameId, documentId }, resolve))) resolve(null);
+  });
+  const token = offers.get(tab.id)[0].token;
+  assert.equal(await send('wrong', 'openCrop'), null);
+  assert.equal(await send(token, 'openCrop', 'doc', 1), null);
+  const first = await send(token, 'openCrop');
+  assert.ok(first.token);
+  assert.equal(await send(token, 'openCrop'), null);
+  const actions = offers.get(tab.id);
+  const save = documentId => send(first.token, 'saveCrop', documentId);
+  await save('another');
+  assert.equal(calls.length, 1);
+  actions[0].until = Date.now() - 1;
+  await save('doc');
+  assert.equal(calls.length, 1);
+  actions[0].until = Date.now() + 10000;
+  await Promise.all([save('doc'), save('doc')]);
+  assert.equal(calls.length, 2);
+  assert.deepEqual({ ...calls[1].rect }, { x: 0, y: 3, w: 78, h: 197 });
+  for (const x of [Infinity, NaN, '1', 0.2, 300]) assert.equal(ctx.cropRect(file, { x, y: 0, w: 1, h: 1 }), null);
+});
 
 test('website folders use a safe hostname only and never apply in private tabs', async () => {
   const fingerprint = fp.fingerprintFromRgba(makeScene(12), 160, 120);

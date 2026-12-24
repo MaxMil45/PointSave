@@ -29,7 +29,7 @@ button{padding:8px 14px;font:inherit;cursor:pointer}#agree{margin:22px 0 10px;fo
     </ul>
     <h2>What stays on your computer</h2>
     <ul>
-      <li>PointSave never sends your mouse position, the snapshot, your settings or your saved-picture fingerprints anywhere. The snapshot is not kept, unless you choose <b>Save screenshot</b>, which saves part of it. <b>Copy screenshot</b> puts that part on the clipboard.</li>
+      <li>PointSave never sends your mouse position, the snapshot, your settings or your saved-picture fingerprints anywhere. If the file is unavailable, <b>Save screenshot</b> saves the visible picture area. <b>Crop</b> lets you select a smaller part. <b>Copy screenshot</b> puts the picture area on the clipboard. The rest of the snapshot is discarded.</li>
       <li>Only when you use the copy shortcut or choose a copy button, PointSave puts the picture on your clipboard as a PNG. Animations copy as a still. It never reads the clipboard.</li>
       <li>The developer receives nothing. There is no server, account, advert or tracking.</li>
     </ul>
@@ -43,13 +43,13 @@ button{padding:8px 14px;font:inherit;cursor:pointer}#agree{margin:22px 0 10px;fo
 </section>
 <section id="on" hidden>
   <h1 tabindex="-1">PointSave is on</h1>
-  <p id="haskey">Point at a picture and press <kbd id="key"></kbd>, or right-click it and choose <b>Save image as PNG</b>.</p>
+  <p id="haskey">Point at a picture and press <kbd id="key"></kbd>, or right-click it to save.</p>
   <div id="nokey" hidden>
-    <p>Point at a picture, right-click it and choose <b>Save image as PNG</b>.</p>
+    <p>Right-click a picture to save it.</p>
     <p>No keyboard shortcut is set. Another extension may already use Alt+S.</p>
     <p><button id="keys">Choose a shortcut</button></p>
   </div>
-  <p>Pictures go to <b>Saved Images</b> in your downloads folder.</p>
+  <p>Pictures go to <b>Saved Images</b> in your downloads folder. The default is PNG. Choose Original file, JPG or WebP in the popup. JPG turns transparent areas white. Animations keep their format.</p>
   <p id="copyTip">Press <kbd id="copyKey"></kbd> to copy a PNG without saving a file. If prompted, press <b>Copy</b>. Choose <b>Save</b> afterwards to keep a file too.</p>
   <p>Choose <b>Copy</b> on the Saved message to paste the picture elsewhere. Click the PointSave icon to see recent saves, change the file type or shortcuts, or to turn it off.</p>
 </section>

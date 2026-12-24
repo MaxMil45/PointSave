@@ -43,7 +43,7 @@ WHY USE IT
 Saving from a website can get you a WebP file, a tiny thumbnail, a web page, or an ad opening in a new tab. PointSave aims to get you the real thing.
 
 WHAT IT DOES
-• Gives you a real PNG. Still WebP, AVIF and JPG pictures are converted at full size. PNG files are normally kept exactly as they are. Animations it recognises keep their own format.
+• Saves a PNG by default. Choose PNG, original, JPG or WebP in the popup. Files already in your format and recognised animations keep their original bytes. JPG turns transparent areas white. If a JPG or WebP conversion fails, you get a PNG and a message.
 • Looks for bigger copies: ones the page lists, and likely addresses for others.
 • Compares the file with what is on your screen. If it cannot confirm a match, it asks you to choose from up to three previews before saving or copying.
 • Reaches awkward places: backgrounds, under invisible layers, ads inside frames, tilted images, and single icons, which it cuts out of a sheet.
@@ -53,11 +53,11 @@ WHAT IT DOES
 • Shows recent saves in the popup with a Show in folder button.
 • Never clicks on the page.
 
-You can also choose to keep the site's original file type.
+The right-click item follows your file type. Copy always gives you a PNG.
 
 GOOD TO KNOW
 • You need a mouse or trackpad, and a keyboard for shortcuts. You can change the keys.
-• Protected videos and graphics cannot be saved as files. Where it can, PointSave offers a screenshot instead, and labels it as one.
+• Protected videos and graphics cannot be saved as files. When available, choose Save screenshot for the visible picture area or Crop to save a smaller part.
 • It does not work on the browser's own pages or on extension stores.
 • If your browser is set to ask where to save every file, it will still ask.
 • If something is heavily covered or shaded, it may ask you to confirm.
@@ -80,7 +80,7 @@ Open source under the MIT licence:
 https://github.com/MaxMil45/PointSave
 ```
 
-4,112 characters.
+4,224 characters.
 
 | Store | Limit for this field | Source |
 |---|---|---|
@@ -143,7 +143,7 @@ The Chrome listing page describes no search terms field ([Chrome: listing inform
 For Chrome's "Test instructions" tab and Edge's "Notes for certification". Both are optional.
 
 ```text
-No login is needed. On install a page opens that says what is handled. Choose "Agree and turn on": nothing runs on any page before that. Open a web page with pictures. Put the mouse on one and press Alt+S, or right-click it and choose "Save image as PNG". The file is saved to Downloads/Saved Images and a message appears at the bottom right. Try Alt+C to copy without saving. Press Copy if prompted. The toolbar popup sets the file type and can turn the extension off. If the shortcut does nothing, another extension may own Alt+S: set it on the browser's extension shortcuts page. Browser pages and extension stores are off limits to extensions.
+No login is needed. On install a page opens that says what is handled. Choose "Agree and turn on": nothing runs on any page before that. Open a web page with pictures. Put the mouse on one and press Alt+S, or right-click it and choose "Save image as PNG". The file is saved to Downloads/Saved Images and a message appears at the bottom right. Try Alt+C to copy without saving. Press Copy if prompted. The toolbar popup sets the file type (PNG, original, JPG or WebP) and can turn the extension off. If the shortcut does nothing, another extension may own Alt+S: set it on the browser's extension shortcuts page. Browser pages and extension stores are off limits to extensions.
 ```
 
-647 characters.
+676 characters.

@@ -2,9 +2,18 @@ importScripts('larger.js', 'consent.js', 'fingerprint.js');
 const FOLDER = 'Saved Images';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+function menuTitle(format) {
+  if (format === 'original') return 'Save original image';
+  return 'Save image as ' + (format === 'jpg' ? 'JPG' : format === 'webp' ? 'WebP' : 'PNG');
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.format)
+    chrome.contextMenus.update('save', { title: menuTitle(changes.format.newValue) }, () => void chrome.runtime.lastError);
+});
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   await chrome.contextMenus.removeAll();
-  chrome.contextMenus.create({ id: 'save', title: 'Save image as PNG', contexts: ['page', 'frame', 'link', 'image', 'video', 'audio', 'selection', 'editable'] }, () => void chrome.runtime.lastError);
+  const { format } = await chrome.storage.local.get('format');
+  chrome.contextMenus.create({ id: 'save', title: menuTitle(format), contexts: ['page', 'frame', 'link', 'image', 'video', 'audio', 'selection', 'editable'] }, () => void chrome.runtime.lastError);
   await onInstalled(reason);
 });
 chrome.commands.onCommand.addListener((name, tab) => {
@@ -19,17 +28,54 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (!actions || !Number.isInteger(m.index) || typeof m.token !== 'string') return;
   const action = actions[m.index];
   if (!action || action.token !== m.token) return;
-  handleAction(tab, actions, action, m.copied).then(reply, () => reply(null));
+  handleAction(tab, actions, action, m, sender.documentId).then(reply, () => reply(null));
   return true;
 });
 
-async function handleAction(tab, actions, action, copied) {
+function cropRect(file, rect) {
+  if (!rect || ![rect.x, rect.y, rect.w, rect.h].every(Number.isSafeInteger) || rect.w < 1 || rect.h < 1) return null;
+  const x = Math.max(0, rect.x), y = Math.max(0, rect.y);
+  const w = Math.min(file.w, rect.x + rect.w) - x, h = Math.min(file.h, rect.y + rect.h) - y;
+  return w > 0 && h > 0 ? { x, y, w, h } : null;
+}
+
+const cropButton = (file, folder) => ({ label: 'Crop', crop: file, folder });
+async function handleAction(tab, actions, action, m, documentId) {
   if (!await agreed() || actions !== offers.get(tab.id)) return null;
-  if (action.standalone && copied === true) {
+  if (action.crop) {
+    const file = action.crop;
+    if (!file.screenshot || (action.documentId && (documentId !== action.documentId || Date.now() >= action.until))) return null;
+    // Consume the token before any asynchronous work. A new shortcut supersedes a pending crop.
+    const pending = [];
+    offers.set(tab.id, pending);
+    try {
+      if (action.documentId) {
+        if (m.op === 'saveCrop') {
+          const rect = cropRect(file, m.rect);
+          if (!rect) return null;
+          const part = await offscreen({ op: 'crop', file, rect });
+          if (!part || !await agreed() || offers.get(tab.id) !== pending) return null;
+          offers.delete(tab.id);
+          await store(tab.id, part, tab.incognito, action.folder);
+          return true;
+        }
+        if (m.op !== 'refreshCrop') return null;
+      } else if (m.op !== 'openCrop' || !documentId) return null;
+      const preview = action.documentId ? null : await offscreen({ op: 'preview', file });
+      if ((!action.documentId && !preview) || !await agreed() || offers.get(tab.id) !== pending) return null;
+      const token = crypto.randomUUID(), until = action.until || Date.now() + 120000;
+      const next = [{ ...action, token, documentId, until }];
+      offers.set(tab.id, next);
+      setTimeout(() => { if (offers.get(tab.id) === next) offers.delete(tab.id); }, until - Date.now());
+      return { preview, w: file.w, h: file.h, token };
+    } finally { if (offers.get(tab.id) === pending) offers.delete(tab.id); }
+  }
+  if (action.standalone && m.copied === true) {
     const file = action.copy;
     return toast(tab.id, { tone: 'good', title: 'Copied', thumb: file.thumb,
       detail: `${file.animated ? 'Still PNG' : 'PNG'} · ${file.w} × ${file.h}. No file saved.`,
-      actions: [{ label: file.screenshot ? 'Save screenshot' : 'Save', file, folder: action.folder }] });
+      actions: [{ label: file.screenshot ? 'Save screenshot' : 'Save', file, folder: action.folder },
+        ...(file.screenshot ? [cropButton(file, action.folder)] : [])] });
   }
   if (action.copy) return offscreen({ op: 'copy', file: action.copy });
   offers.delete(tab.id);
@@ -48,7 +94,8 @@ function toast(tabId, data, documentId) {
     const actions = data.actions.map(a => ({ ...a, token: crypto.randomUUID() }));
     offers.set(tabId, actions);
     setTimeout(() => { if (offers.get(tabId) === actions) offers.delete(tabId); }, 20000);
-    data = { ...data, actions: actions.map(({ label, token, copy, undo, preview, standalone }) => ({ label, token, copy: !!copy, undo: !!undo, preview, standalone })) };
+    data = { ...data, actions: actions.map(({ label, token, copy, undo, crop, preview, standalone }) =>
+      ({ label, token, copy: !!copy, undo: !!undo, crop: !!crop, preview, standalone })) };
   }
   // Don't send an automatic clipboard write into a different page after navigation.
   if (documentId) return chrome.scripting.executeScript({
@@ -61,7 +108,7 @@ let starting;
 async function offscreen(message) {
   // The page counts as present before it is ready to listen, so wait for a start already under way.
   if (starting || !await chrome.offscreen.hasDocument())
-    await (starting ||= chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['BLOBS'], justification: 'Convert images to PNG' })
+    await (starting ||= chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['BLOBS'], justification: 'Check and convert pictures' })
       .finally(() => { starting = null; }));
   return chrome.runtime.sendMessage({ to: 'offscreen', ...message });
 }
@@ -275,6 +322,7 @@ async function run(tab, useMenu, copying) {
   const verb = copying ? 'Copy' : 'Save';
   const offer = (file, label) => copying ? { label, copy: file, standalone: true, folder } : { label, file, folder };
   const shotAction = r.screenshot ? [offer(r.screenshot, `${verb} screenshot`)] : [];
+  if (r.screenshot && !copying) shotAction.push(cropButton(r.screenshot, folder));
   if (r.status === 'ok') {
     if (!copying) return { ...r, ...await store(tabId, r.file, tab.incognito, folder) };
     if (!main) return { status: 'none' };
@@ -353,6 +401,11 @@ async function findEarlier(fp, newPath) {
 
 async function store(tabId, file, incognito, folder = '') {
   try {
+    const source = file;
+    if (file.convert) {
+      file = await offscreen({ op: 'convert', file });
+      if (!file) throw new Error('Couldn’t make the requested file or a PNG.');
+    }
     const isPrivate = incognito ?? ((await chrome.tabs.get(tabId).catch(() => null))?.incognito !== false);
     // A shared worker can start a normal-profile download even for a private tab.
     // Mark only known normal saves on the local blob URL so the popup can safely list them.
@@ -373,8 +426,8 @@ async function store(tabId, file, incognito, folder = '') {
     const small = !file.screenshot && Math.max(file.w, file.h) < 400;
     await toast(tabId, { tone: 'good', title: file.screenshot ? 'Screenshot saved' : 'Saved', thumb: file.thumb,
       detail: `${savedName} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${file.cut ? ' · cut from a sheet of icons' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}`,
-      note: dup?.match ? formatDuplicateNotice(dup.match) : '',
-      actions: [{ label: 'Undo', undo: id }, { label: file.animated ? 'Copy still' : 'Copy', copy: file }] });
+      note: [file.fallback, dup?.match && formatDuplicateNotice(dup.match)].filter(Boolean).join(' '),
+      actions: [{ label: 'Undo', undo: id }, { label: file.animated ? 'Copy still' : 'Copy', copy: source }] });
     if (dup?.fp) {
       const gone = new Set(dup.goneIds);
       await updateSaved((list, duplicates) => duplicates

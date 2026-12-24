@@ -1,6 +1,10 @@
-// Downloads candidates, checks them against the screen, converts to PNG.
+// Downloads candidates, checks them against the screen, prepares local files.
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m?.to !== 'offscreen' || sender.id !== chrome.runtime.id || sender.tab) return;
+  if (m.op === 'convert' || m.op === 'preview' || m.op === 'crop') {
+    prepare(m.op, m.file, m.rect).then(reply, () => reply(null));
+    return true;
+  }
   if (m.op === 'copy') {
     clipboardPng(m.file).then(reply, () => reply(null));
     return true;
@@ -275,10 +279,63 @@ function pack(blob, name, pic, extra) {
 
 const encoder = new Worker('encoder.js'), waiting = new Map();
 let jobs = 0;
-encoder.onmessage = ({ data }) => { waiting.get(data.id)(data.blob); waiting.delete(data.id); };
+encoder.onmessage = ({ data }) => waiting.get(data.id)?.(data.blob);
+encoder.onerror = () => { for (const done of waiting.values()) done(null); };
+async function encode(pic, format) {
+  const type = format === 'jpg' ? 'image/jpeg' : 'image/' + format;
+  try {
+    const copy = await createImageBitmap(pic), id = ++jobs;
+    const blob = await new Promise(resolve => {
+      const finish = blob => { clearTimeout(timer); waiting.delete(id); resolve(blob); };
+      const timer = setTimeout(() => finish(null), 20000);
+      waiting.set(id, finish);
+      try { encoder.postMessage({ id, pic: copy, type }, [copy]); }
+      catch { copy.close(); finish(null); }
+    });
+    // Canvas can silently substitute PNG for an unsupported format.
+    if (blob?.type === type && sniff(new Uint8Array(await blob.slice(0, 16).arrayBuffer())) === format) return blob;
+  } catch { /* try PNG below */ }
+  return null;
+}
 async function toPng(pic) {
-  const copy = await createImageBitmap(pic), id = ++jobs;
-  return new Promise(ok => { waiting.set(id, ok); encoder.postMessage({ id, pic: copy }, [copy]); });
+  const png = await encode(pic, 'png');
+  if (png) return png;
+  const c = canvas(pic.width, pic.height);
+  c.getContext('2d').drawImage(pic, 0, 0);
+  const blob = await new Promise(resolve => c.toBlob(resolve, 'image/png'));
+  if (!blob || sniff(new Uint8Array(await blob.slice(0, 16).arrayBuffer())) !== 'png') throw new Error('PNG encoding failed');
+  return blob;
+}
+
+// Wait for Save before making a lossy file. Copy always uses the unflattened source.
+const conversion = format => format === 'jpg' || format === 'webp' ? format : null;
+async function prepare(op, file, rect) {
+  if (!file.url.startsWith(`blob:${location.origin}/`)) return null;
+  const source = await (await fetch(file.url)).blob(), pic = await createImageBitmap(source);
+  try {
+    if (pic.width !== file.w || pic.height !== file.h) return null;
+    if (op === 'convert') {
+      const format = conversion(file.convert);
+      if (!format) return null;
+      const big = Math.max(pic.width, pic.height) > (format === 'webp' ? 16383 : 65500);
+      const encoded = !big && await encode(pic, format);
+      const label = format === 'jpg' ? 'JPG' : 'WebP';
+      const fallback = encoded ? '' : (big ? `Too large for ${label}.` : `Couldn’t make a ${label} file.`) + ' Saved a PNG instead.';
+      const blob = encoded || (source.type === 'image/png' ? source : await toPng(pic));
+      return pack(blob, file.name.replace(/\.[^.]+$/, '.' + (encoded ? format : 'png')), pic,
+        { screenshot: file.screenshot, cut: file.cut, fallback });
+    }
+    // Only the previously clipped picture is available here, never the full tab.
+    if (!file.screenshot) return null;
+    if (op === 'preview') {
+      const k = Math.min(1, 1200 / Math.max(file.w, file.h));
+      const c = canvas(Math.max(1, Math.round(file.w * k)), Math.max(1, Math.round(file.h * k)));
+      c.getContext('2d').drawImage(pic, 0, 0, c.width, c.height);
+      return c.toDataURL();
+    }
+    const part = redraw(pic, rect);
+    return pack(await toPng(part), file.name, part, { screenshot: true, convert: file.convert });
+  } finally { pic.close(); }
 }
 
 // Cuts out one part, or fills the shape with the colour the page gives it.
@@ -293,13 +350,16 @@ async function output(job, c) {
   let { blob, type } = c;
   if (job.tint) {
     const pic = redraw(c.pic, { x: 0, y: 0, w: c.w, h: c.h }, job.tint);
-    return pack(await toPng(pic), fileName(job, 'png'), pic);
+    return pack(await toPng(pic), fileName(job, 'png'), pic, { convert: conversion(job.format) });
   }
-  if (job.format === 'png' && type !== 'png' && !c.animated) {
-    const png = await toPng(c.pic);
-    if (png) { blob = png; type = 'png'; }
+  if (c.animated || job.format === 'original' || type === job.format)
+    return pack(blob, fileName(job, type), c.pic, { animated: !!c.animated });
+  const convert = conversion(job.format);
+  if (!convert || type === 'svg') {
+    blob = await toPng(c.pic);
+    type = 'png';
   }
-  return pack(blob, fileName(job, type), c.pic, { animated: !!c.animated });
+  return pack(blob, fileName(job, type), c.pic, { convert });
 }
 
 // The report says why each candidate was used or not. The tests read it; nothing is stored.
@@ -428,11 +488,15 @@ async function pick(job, report, failed, opened) {
   const takeScreenshot = async () => {
     if (!flatPx) return null;
     const { offset: o, clip } = flatJob, k = o.k || 1, shot = flatShot, px = flatPx;
-    const r = meet({ x: (o.x + clip.x * k) * px, y: (o.y + clip.y * k) * px, w: clip.w * k * px, h: clip.h * k * px }, { x: 0, y: 0, w: shot.width, h: shot.height });
-    if (r.w >= 12 && r.h >= 12) {
-      const c = canvas(Math.round(r.w), Math.round(r.h));
-      c.getContext('2d').drawImage(shot, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
-      return pack(await toPng(c), fileName({ ...job, name: `Screenshot ${job.name || job.title}` }, 'png'), c, { screenshot: true });
+    const bounds = { x: 0, y: 0, w: shot.width, h: shot.height };
+    const visible = o.clip ? meet(bounds, { x: o.clip.x * px, y: o.clip.y * px, w: o.clip.w * px, h: o.clip.h * px }) : bounds;
+    const r = meet({ x: (o.x + clip.x * k) * px, y: (o.y + clip.y * k) * px, w: clip.w * k * px, h: clip.h * k * px }, visible);
+    // Only whole pixels inside the picture. Don't sample a neighbour across a fractional edge.
+    const x = Math.ceil(r.x), y = Math.ceil(r.y), w = Math.floor(r.x + r.w) - x, h = Math.floor(r.y + r.h) - y;
+    if (w >= 12 && h >= 12) {
+      const c = redraw(shot, { x, y, w, h });
+      return pack(await toPng(c), fileName({ ...job, name: `Screenshot ${job.name || job.title}` }, 'png'), c,
+        { screenshot: true, convert: conversion(job.format) });
     }
     return null;
   };
@@ -471,7 +535,7 @@ async function pick(job, report, failed, opened) {
 {
     const sx = best.w / best.drawn.w, sy = best.h / best.drawn.h;
     const part = redraw(best.pic, { x: (shown.x - best.drawn.x) * sx, y: (shown.y - best.drawn.y) * sy, w: shown.w * sx, h: shown.h * sy });
-    return { status: 'ok', file: pack(await toPng(part), fileName(job, 'png'), part, { cut: true }) };
+    return { status: 'ok', file: pack(await toPng(part), fileName(job, 'png'), part, { cut: true, convert: conversion(job.format) }) };
   }
   return { status: low ? 'low' : 'ok', soft, file: await output(job, best) };
 }
