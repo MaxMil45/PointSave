@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { agree } from './firstrun.test.mjs';
 
 const exe = { chrome: 'C:/Program Files/Google/Chrome/Application/chrome.exe', edge: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' }[process.argv[2]];
 const out = path.resolve(process.argv[3]), per = +(process.argv[4] || 8), filter = process.argv[5];
@@ -34,6 +35,7 @@ try {
   page.on('dialog', d => d.dismiss().catch(() => {}));
   const target = await browser.waitForTarget(t => t.type() === 'service_worker' && t.url().endsWith('background.js'), { timeout: 15000 });
   const sw = await target.worker();
+  await agree(browser);
   console.log('shortcut:', await sw.evaluate(async () => (await chrome.commands.getAll()).map(c => `${c.name}=${c.shortcut}`).join()));
   for (const [group, url] of SITES) {
     try { await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }); } catch (e) { console.log('SKIP', url, e.message.slice(0, 60)); continue; }

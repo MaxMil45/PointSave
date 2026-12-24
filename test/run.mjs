@@ -7,6 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import puppeteer from 'puppeteer-core';
 import * as more from './cases.mjs';
+import { agree, firstrun } from './firstrun.test.mjs';
 
 const BROWSERS = { chrome: 'C:/Program Files/Google/Chrome/Application/chrome.exe', edge: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' };
 const ext = path.resolve(import.meta.dirname, '../extension');
@@ -176,6 +177,7 @@ async function suite(name, exe) {
     Object.assign(files, await more.drawn(page));
     const target = await browser.waitForTarget(t => t.type() === 'service_worker' && t.url().endsWith('background.js'), { timeout: 15000 });
     const sw = await target.worker();
+    await agree(browser);
     const go = () => sw.evaluate(async () => {
       const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       const r = await saveFromTab(t);
@@ -254,6 +256,10 @@ async function suite(name, exe) {
 
 const pick = process.argv[2] && process.argv[2] !== 'all' ? [process.argv[2]] : Object.keys(BROWSERS);
 let bad = 0;
-for (const b of pick) bad += await suite(b, BROWSERS[b]);
+const only = process.argv[3]?.split(',');
+for (const b of pick) {
+  if (!only || only.includes('firstrun')) bad += await firstrun(b, BROWSERS[b]);
+  if (only?.join() !== 'firstrun') bad += await suite(b, BROWSERS[b]);
+}
 console.log(bad ? `${bad} FAILED` : 'ALL PASSED');
 process.exit(bad ? 1 : 0);

@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>PointSave</title>
+<link rel="icon" href="icons/32.png">
+<style>
+:root{color-scheme:light dark}body{max-width:560px;margin:0 auto;padding:32px 20px;font:16px/1.5 "Segoe UI",sans-serif;overflow-wrap:break-word}
+img{display:block;margin:0 0 12px}h1{font-size:26px;line-height:1.25;margin:0 0 12px}h2{font-size:17px;margin:22px 0 6px}
+p{margin:0 0 12px}ul{margin:0;padding-left:22px}li{margin:0 0 6px}h1:focus{outline:none}
+kbd{padding:1px 6px;border:1px solid #8888;border-radius:4px;font:inherit;font-weight:600}
+button{padding:8px 14px;font:inherit;cursor:pointer}#agree{margin:22px 0 10px;font-weight:600}.small{opacity:.8;font-size:14px}
+</style>
+<img src="icons/48.png" width="48" height="48" alt="">
+<main>
+<section id="ask" hidden>
+  <h1>Before PointSave can start</h1>
+  <p>PointSave saves the picture you point at. To do that, it has to read some things from the pages you visit. It is off until you agree.</p>
+  <p id="updated" hidden><b>You already had PointSave.</b> It now asks first, so this update has turned it off. Refresh the tabs you have open to stop the old version in them.</p>
+  <div id="disclosure">
+    <h2>What it reads</h2>
+    <ul>
+      <li><b>On every page, while it is on:</b> where your mouse is, and where you last right-clicked, with the times. It keeps only the latest of each, in memory, not a trail.</li>
+      <li><b>Only when you ask it to save:</b> the pictures under your mouse, with their addresses, descriptions and styles, and the page's title and address. It also takes a snapshot of everything you can see in the tab, to check that the file is the right picture.</li>
+    </ul>
+    <h2>What it stores</h2>
+    <ul>
+      <li>The pictures you save, in <b>Saved Images</b> in your downloads folder. They are named after the picture's description or the page's title.</li>
+      <li>Your settings: whether you agreed, that you have seen this page, and which file type you like.</li>
+    </ul>
+    <h2>What stays on your computer</h2>
+    <ul>
+      <li>PointSave never sends your mouse position, the snapshot or your settings anywhere. The snapshot is not kept, unless you choose <b>Save screenshot</b>, which saves part of it.</li>
+      <li>The developer receives nothing. There is no server, account, advert or tracking.</li>
+    </ul>
+    <h2>What websites can see</h2>
+    <ul>
+      <li>When you ask it to save, PointSave requests the picture from the sites that host it, and tries likely addresses for bigger copies. Those requests can include your cookies for those sites. They normally name the website you are on, and sometimes include the full page address.</li>
+    </ul>
+  </div>
+  <button id="agree">Agree and turn on</button>
+  <p class="small">Don't agree? Just close this page and PointSave stays off. If you turn it on, you can turn it off again from the PointSave icon.</p>
+</section>
+<section id="on" hidden>
+  <h1 tabindex="-1">PointSave is on</h1>
+  <p id="haskey">Point at a picture and press <kbd id="key"></kbd>, or right-click it and choose <b>Save image as PNG</b>.</p>
+  <div id="nokey" hidden>
+    <p>Point at a picture, right-click it and choose <b>Save image as PNG</b>.</p>
+    <p>No keyboard shortcut is set. Another extension may already use Alt+S.</p>
+    <p><button id="keys">Choose a shortcut</button></p>
+  </div>
+  <p>Pictures go to <b>Saved Images</b> in your downloads folder.</p>
+  <p>Click the PointSave icon to change the file type or shortcut, or to turn it off.</p>
+</section>
+<p id="problem" role="alert"></p>
+</main>
+<script src="welcome.js"></script></html>

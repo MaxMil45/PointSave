@@ -29,16 +29,16 @@ Put the mouse on it and press **Alt+S**, or right-click and choose **Save image 
 1. Download **PointSave.zip** from the [latest release](https://github.com/MaxMil45/PointSave/releases/latest) and unzip it somewhere you'll keep it.
 2. Open `chrome://extensions` or `edge://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and choose the unzipped `PointSave` folder.
-4. Refresh any tabs that were already open.
+4. PointSave opens a page saying what it reads and stores. Choose **Agree and turn on**. It does nothing on any page until you do.
 
-Click the PointSave icon to change the shortcut or keep the site's original file type.
+Click the PointSave icon to change the shortcut, keep the site's original file type or turn PointSave off.
 
 > [!TIP]
 > Still asked where to save every time? That is a browser setting. The PointSave popup has a button that takes you to it.
 
 ## Privacy
 
-PointSave has no server, account or tracking. It only saves when you ask it to. The snapshot it uses for checking stays on your computer, and it only contacts the websites that host the pictures.
+PointSave does nothing on any page until you agree, and you can turn it off again from its icon. It has no server, account or tracking. It only saves when you ask it to. The snapshot it uses for checking stays on your computer, and it only contacts the websites that host the pictures.
 
 It needs access to all sites because a picture can be on any of them.
 
@@ -57,6 +57,7 @@ Most of the other 24 were playing a video or hidden behind a cookie notice, so P
 cd test
 npm install
 node larger.test.mjs              # address guesses
+node firstrun.test.mjs chrome     # nothing runs before the user agrees
 node run.mjs                      # test pages, both browsers (about 8 minutes each)
 node live.mjs edge results 8      # real websites, writes side-by-side pictures to results
 ```
@@ -67,6 +68,8 @@ The tests expect Windows with Chrome and Edge in their usual folders. Set `SHARD
 |---|---|
 | `extension/content.js` | Finds the image under the mouse, shows messages |
 | `extension/background.js` | Shortcut, right-click menu, screen snapshot, saving |
+| `extension/consent.js` | Keeps everything off until the user agrees |
+| `extension/welcome.html` | Says what is handled, and asks |
 | `extension/offscreen.js` | Downloads versions, compares them, picks the best |
 | `extension/larger.js` | Guesses where bigger copies live |
 | `extension/encoder.js` | Converts to PNG |

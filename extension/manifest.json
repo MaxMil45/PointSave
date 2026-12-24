@@ -8,10 +8,6 @@
   "permissions": ["downloads", "offscreen", "scripting", "storage", "contextMenus", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
-  "content_scripts": [{
-    "matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_start",
-    "all_frames": true, "match_about_blank": true, "match_origin_as_fallback": true
-  }],
   "commands": { "save-image": { "suggested_key": { "default": "Alt+S" }, "description": "Save the image under the mouse" } },
   "action": { "default_title": "PointSave", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }, "default_popup": "popup.html" }
 }

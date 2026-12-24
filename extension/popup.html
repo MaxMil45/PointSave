@@ -5,9 +5,16 @@ h1{font-size:16px;margin:0 0 8px}p{margin:0 0 12px}kbd{padding:1px 6px;border:1p
 label{display:block;margin:6px 0}button{margin-top:10px;padding:6px 10px;font:inherit;cursor:pointer}
 </style>
 <h1>PointSave</h1>
+<div id="isoff" hidden>
+<p><b>PointSave is off.</b> It does nothing on any page until you have read what it handles and agreed.</p>
+<button id="setup" style="margin-top:0">Read and turn on</button>
+</div>
+<div id="ison" hidden>
 <p>Point at a picture and press <kbd id="key">Alt+S</kbd>, or right-click it and choose <b>Save image as PNG</b>.</p>
 <label><input type="radio" name="format" value="png"> Always save as PNG</label>
 <label><input type="radio" name="format" value="original"> Keep the site's original file</label>
-<button id="folder">Open Downloads</button> <button id="keys">Change shortcut</button> <button id="settings">Download settings</button>
+<button id="folder">Open Downloads</button> <button id="keys">Change shortcut</button> <button id="settings">Download settings</button> <button id="turnoff">Turn off</button>
 <p style="margin:12px 0 0;opacity:.75;font-size:13px">Asked where to save every time? Turn that off in Download settings.</p>
+</div>
+<p id="problem" role="alert" style="margin:0"></p>
 <script src="popup.js"></script></html>

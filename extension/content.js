@@ -1,14 +1,17 @@
 // Runs in every frame: remembers the pointer, finds the image under it, shows messages.
 (() => {
-  if (globalThis.__imageSaver) return;
+  // A copy left behind by an update or reload can no longer reach the extension, so it is replaced.
+  if (globalThis.__imageSaver?.alive?.()) return;
+  globalThis.__imageSaver?.stop?.();
   let last = null, menu = null, toastHost = null;
+  const listening = new AbortController(), how = { capture: true, passive: true, signal: listening.signal };
 
   const note = e => ({ t: Date.now(), fine: performance.timeOrigin + e.timeStamp, x: e.clientX, y: e.clientY, sx: e.screenX, sy: e.screenY });
   for (const type of ['pointermove', 'pointerover', 'pointerdown'])
-    window.addEventListener(type, e => { if (e.isTrusted) last = note(e); }, { capture: true, passive: true });
+    window.addEventListener(type, e => { if (e.isTrusted) last = note(e); }, how);
   // The mouse went into a frame, or out of this one.
-  window.addEventListener('pointerout', e => { if (e.isTrusted && last && (!e.relatedTarget || e.relatedTarget instanceof HTMLIFrameElement)) last.out = true; }, { capture: true, passive: true });
-  window.addEventListener('contextmenu', e => { if (e.isTrusted) menu = last = note(e); }, { capture: true, passive: true });
+  window.addEventListener('pointerout', e => { if (e.isTrusted && last && (!e.relatedTarget || e.relatedTarget instanceof HTMLIFrameElement)) last.out = true; }, how);
+  window.addEventListener('contextmenu', e => { if (e.isTrusted) menu = last = note(e); }, how);
 
   const shadowOf = el => {
     try { return el.shadowRoot || (el instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(el)); } catch { return null; }
@@ -353,7 +356,7 @@
       if (window === window.top) passed = at; else window.parent.postMessage({ code, up, ...at }, '*');
       return;
     }
-  }, true);
+  }, { capture: true, signal: listening.signal });
   const arm = c => { code = c; passed = null; };
   const passedOn = c => (code === c ? passed : null);
   function passDown(c, i) { const b = below[i]; b?.el.contentWindow?.postMessage({ code: c, x: b.x, y: b.y }, '*'); }
@@ -457,9 +460,25 @@
     setTimeout(() => host.remove(), actions.length ? 15000 : 4000);
   }
 
+  // Turning PointSave off stops everything here.
+  function stop() {
+    listening.abort(); toastHost?.remove(); toastHost = null;
+    last = menu = null;
+    chrome.storage?.onChanged.removeListener(changed);
+    delete globalThis.__imageSaver;
+  }
+  const check = async () => { if (!(await chrome.storage.local.get('agreed')).agreed) stop(); };
+  const changed = changes => { if (changes.agreed && !changes.agreed.newValue) stop(); };
+  chrome.storage.onChanged.addListener(changed);
+  // A page brought back by the Back button may have missed that.
+  window.addEventListener('pageshow', e => { if (e.persisted) check().catch(() => {}); }, how);
+
   globalThis.__imageSaver = {
+    alive: () => !!chrome.runtime?.id, stop,
     // When zoomed in with a pinch, the snapshot shows only part of the window.
     pointer: useMenu => ({ p: useMenu ? menu : last, width: innerWidth / visualViewport.scale, left: visualViewport.offsetLeft, top: visualViewport.offsetTop }),
     find, read, arm, passDown, passUp, passedOn, hideToast, toast
   };
+  // It may have been turned off while this page was loading.
+  check().catch(() => {});
 })();
