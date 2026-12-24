@@ -230,6 +230,19 @@ async function suite(name, exe) {
 
     const only = process.argv[3]?.split(',');
     for (const c of Object.keys(want)) if (!only || only.includes(c)) await check(c, c);
+    if (!only || only.includes('svgalone')) {
+      // An SVG opened on its own, saved twice: our own message must not get in the way.
+      await page.goto(`${A}/v.svg`, { waitUntil: 'networkidle0' });
+      await page.bringToFront(); await wait(300);
+      await page.mouse.move(5, 5); await page.mouse.move(150, 120, { steps: 4 }); await wait(600);
+      await sw.evaluate(() => chrome.storage.local.set({ format: 'original' }));
+      const one = await go(), two = await go();
+      await sw.evaluate(() => chrome.storage.local.set({ format: 'png' }));
+      const same = [one, two].map(r => !!r.path && sha(fs.readFileSync(r.path)) === sha(files['v.svg']));
+      const pass = one.status === 'ok' && two.status === 'ok' && same.every(Boolean);
+      if (!pass) bad++;
+      console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} an SVG opened on its own saves twice, as the original file (${one.status}, ${two.status}, same bytes: ${same})`);
+    }
     if (!only) for (const c of ['webp', 'ad', 'adnested', 'fit', 'bg']) await check(`${c} at 150% zoom`, c, 1.5);
     if (!only) {
       // Pressing twice quickly must save once.

@@ -305,7 +305,9 @@
     }
     if (el instanceof SVGSVGElement) {
       const box = plain();
-      if (box.w >= 48 && box.h >= 48) return [{ ...make('image', [svgText(el, box)], box, { mode: 'img', size: 'contain', pos: '50% 50%' }), drawing: true },
+      // An SVG opened on its own is a file already. The copy is only for when that can't be read.
+      const own = el === document.documentElement ? [location.href] : [];
+      if (box.w >= 48 && box.h >= 48) return [{ ...make('image', [...own, svgText(el, box)], box, { mode: 'img', size: 'contain', pos: '50% 50%' }), drawing: true },
         // A photo set inside a drawing, as many sites do for avatars and cut-out shapes.
         ...el.querySelectorAll('image').length === 1 ? [el.querySelector('image')].map(i => make('image', [abs(i.href.baseVal)], box, svgFit(i))) : []];
     }
@@ -483,6 +485,7 @@
       const holder = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
       holder.setAttribute('width', '100%'); holder.setAttribute('height', '100%');
       holder.append(host); root.append(holder);
+      host.remove = () => holder.remove(); // left behind, it would cover the picture next time
     } else root.append(host);
     try { host.popover = 'manual'; host.showPopover(); css(host, host.style.cssText + ';display:block'); } catch { /* still visible through z-index */ }
     setTimeout(() => host.remove(), actions.length ? 15000 : 4000);

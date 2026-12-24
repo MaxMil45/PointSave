@@ -51,7 +51,9 @@ async function load(url, failed, wait = 20000) {
       const c = canvas(Math.round(w * k), Math.round(h * k));
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(img.src);
-      return { blob, type, pic: c, w: c.width, h: c.height };
+      // Drawn large here, but the page lays it out at its own size, or fits it to the box if it has none.
+      const root = /<svg\b[^>]*>/i.exec(new TextDecoder().decode(bytes))?.[0] || '';
+      return { blob, type, pic: c, w: c.width, h: c.height, natural: { w, h, none: !/\s(width|height)\s*=\s*["']\s*[\d.]+\s*([a-z]+\s*)?["']/i.test(root) } };
     }
     const pic = await createImageBitmap(blob);
     if (pic.width <= 2 && pic.height <= 2) { pic.close(); return { spacer: true }; } // an invisible spacer, or a stand-in for a picture not loaded yet
@@ -66,20 +68,21 @@ const length = (text, full, k) => [...text.matchAll(/([+-]\s)?\s*(-?[\d.]+(?:e-?
   .reduce((sum, [, sign, n, unit]) => sum + (sign?.[0] === '-' ? -1 : 1) * n * (unit === '%' ? full / 100 : k), 0);
 
 // Where the browser draws the whole image, given its box and CSS sizing.
-function drawnRect(box, w, h, fit, clip) {
+function drawnRect(box, { w, h, none }, fit, clip) {
   let dw, dh;
   const cover = Math.max(box.w / w, box.h / h), contain = Math.min(box.w / w, box.h / h);
+  const usual = none ? contain : box.k;
   const scale = s => { dw = w * s; dh = h * s; };
   if (fit.size === 'cover') scale(cover);
   else if (fit.size === 'contain') scale(contain);
-  else if (fit.size === 'scale-down') scale(Math.min(box.k, contain));
-  else if (fit.size === 'none') scale(box.k);
+  else if (fit.size === 'scale-down') scale(Math.min(usual, contain));
+  else if (fit.size === 'none') scale(usual);
   else if (fit.mode === 'img') { dw = box.w; dh = box.h; }
   else {
     const [a, b = 'auto'] = parts(fit.size);
     const len = (v, full) => v === 'auto' ? null : length(v, full, box.k);
     dw = len(a, box.w); dh = len(b, box.h);
-    if (dw == null && dh == null) scale(box.k);
+    if (dw == null && dh == null) scale(usual);
     else { dw ??= dh * w / h; dh ??= dw * h / w; }
   }
   const [px = '50%', py = '50%'] = parts(fit.pos);
@@ -297,7 +300,7 @@ async function pick(job, report, failed, opened) {
   const first = found[0];
   const whole = c => cells(c.pic, { x: 0, y: 0, w: c.w, h: c.h }, job.backdrop);
   for (const c of found) {
-    c.drawn = drawnRect(job.box, c.w, c.h, job.fit, job.clip);
+    c.drawn = drawnRect(job.box, c.natural || c, job.fit, job.clip);
     const part = meet(c.drawn, mirror(job.clip));
     if (px && part.w >= 12 && part.h >= 12) {
       const seen = onShot(mirror(part));
