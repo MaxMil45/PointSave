@@ -234,31 +234,44 @@ const updateSaved = fn => savedQueue = savedQueue.catch(() => {}).then(async () 
   if (next) await chrome.storage.local.set({ savedPictures: next });
 });
 
-async function isKnownGone(id) {
-  if (!Number.isInteger(id)) return false;
+// true: the file is still there, false: it is gone, null: the browser no longer knows.
+async function stillThere(id) {
+  if (!Number.isInteger(id)) return null;
+  const look = async () => (await chrome.downloads.search({ id })).find(d => d.byExtensionId === chrome.runtime.id)?.exists ?? null;
   try {
-    const [item] = await chrome.downloads.search({ id });
-    return !!item && item.byExtensionId === chrome.runtime.id && item.exists === false;
-  } catch { return false; }
+    const first = await look();
+    if (first !== true) return first;
+    // The first answer can be out of date: asking is what makes the browser check the disk.
+    await sleep(200);
+    return await look();
+  } catch { return null; }
 }
 
-async function checkDuplicate(file) {
+async function fingerprint(file) {
   try {
     if (file.animated || file.w < FP_MIN_SIDE || file.h < FP_MIN_SIDE || file.w * file.h < FP_MIN_AREA) return null;
-    const { duplicates, savedPictures } = await chrome.storage.local.get({ duplicates: true, savedPictures: [] });
+    const { duplicates } = await chrome.storage.local.get({ duplicates: true });
     if (!duplicates) return null;
-    const fp = await Promise.race([
+    return await Promise.race([
       offscreen({ op: 'fingerprint', url: file.url, w: file.w, h: file.h }).catch(() => null),
       sleep(1500).then(() => null)
     ]);
-    if (!fp) return null;
+  } catch { return null; }
+}
+
+// Finds an earlier save that looks the same. Called once the new file is on disk under savedName.
+async function findEarlier(fp, savedName) {
+  try {
+    const { savedPictures } = await chrome.storage.local.get({ savedPictures: [] });
     const list = Array.isArray(savedPictures) ? savedPictures : [];
     const goneIds = [];
     let match = null;
     for (const entry of list) {
       if (!isSameFingerprint(fp, entry.fp)) continue;
-      if (await isKnownGone(entry.id)) { goneIds.push(entry.id); continue; }
-      match = entry;
+      // Names are never reused while the old file is there, so the same name means it is gone.
+      const there = entry.name !== savedName && await stillThere(entry.id);
+      if (there === false) { goneIds.push(entry.id); continue; }
+      match = { ...entry, there };
       break;
     }
     return { fp, match, goneIds };
@@ -268,10 +281,10 @@ async function checkDuplicate(file) {
 async function store(tabId, file, incognito) {
   try {
     const id = await chrome.downloads.download({ url: file.url, filename: `${FOLDER}/${file.name}`, conflictAction: 'uniquify', saveAs: false });
-    // Compute and check the fingerprint while the download runs, so saving is not delayed.
-    const dupJob = (async () => {
+    // Compute the fingerprint while the download runs, so saving is not delayed.
+    const fpJob = (async () => {
       const isPrivate = incognito ?? ((await chrome.tabs.get(tabId).catch(() => null))?.incognito !== false);
-      return isPrivate ? null : checkDuplicate(file);
+      return isPrivate ? null : fingerprint(file);
     })();
     let item;
     for (let i = 0; i < 600; i++) {
@@ -281,7 +294,7 @@ async function store(tabId, file, incognito) {
     }
     if (item?.state !== 'complete' || item.fileSize !== file.bytes) throw new Error(item?.error || 'incomplete');
     const savedName = item.filename.split(/[\\/]/).pop();
-    const dup = await dupJob;
+    const fp = await fpJob, dup = fp && await findEarlier(fp, savedName);
     const small = !file.screenshot && Math.max(file.w, file.h) < 400;
     await toast(tabId, { tone: 'good', title: file.screenshot ? 'Screenshot saved' : 'Saved', thumb: file.thumb,
       detail: `${savedName} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${file.cut ? ' · cut from a sheet of icons' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}`,

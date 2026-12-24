@@ -240,16 +240,16 @@ test('store() notifies on repeat, skips gone files, respects incognito, off swit
   // 4. Repeat save in normal tab still saves and adds "You already have this one" with earlier name and date.
   const res = await ctx.store(1, { url: 'blob:2', name: 'fox-small.png', bytes: 1234, w: 80, h: 60 }, false);
   assert.ok(res.path.endsWith('fox-small.png'));
-  assert.match(toasts.at(-1).note, /^You already have this one — you saved this on .+ as fox\.png$/);
+  assert.match(toasts.at(-1).note, /^Looks like you already have this one, saved on .+ as fox\.png$/);
   assert.equal(storage.savedPictures.length, 2);
 
-  // 5. Undo removes the second entry; erasing download record #1 leaves existence unknown -> still uses "you saved this on <date>".
+  // 5. Undo removes the second entry; erasing download record #1 leaves existence unknown -> says only that it was saved, not that it is still there.
   const secondId = storage.savedPictures[1].id;
   await ctx.undo(1, secondId, false);
   assert.equal(storage.savedPictures.length, 1);
   downloads.delete(storage.savedPictures[0].id);
   await ctx.store(1, { url: 'blob:2', name: 'fox-again.png', bytes: 1234, w: 80, h: 60 }, false);
-  assert.match(toasts.at(-1).note, /^You already have this one — you saved this on .+ as fox\.png$/);
+  assert.match(toasts.at(-1).note, /^Looks like one you saved on .+ as fox\.png$/);
 
   // 6. Earlier files known to be gone (exists: false) -> says nothing.
   for (const e of storage.savedPictures) downloads.set(e.id, { id: e.id, byExtensionId: 'ext-id', exists: false, state: 'complete' });
