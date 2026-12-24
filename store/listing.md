@@ -61,11 +61,12 @@ GOOD TO KNOW
 
 YOUR DATA
 PointSave has no account, ads, analytics or server of its own. The developer receives nothing.
-• On each page it notes where your mouse is and when it last moved, so the shortcut knows what you mean. This is kept in memory only.
+• It does nothing on any page until you have read what it handles and agreed. You can turn it off again from its icon.
+• While it is on, it notes on each page where your mouse is and when it last moved, so the shortcut knows what you mean. This is kept in memory only.
 • When you save, it takes a snapshot of the visible tab to check the file. The snapshot stays on your computer.
 • It names the file from its description or the page title.
 • It downloads the file, and any bigger copies it tries, from the sites that host them. Those requests may include your cookies for those sites. They normally name only the website you were saving from. If a picture has to be fetched again from inside the page, that site's own rules apply, and the request can include the full page address.
-• The only setting it stores is your choice of file type.
+• It stores your choice of file type, whether you agreed, and that it has asked you.
 
 WHY IT ASKS FOR ACCESS TO ALL SITES
 A picture can be on any site, and is often stored on another one. This access lets PointSave find it, fetch it and check it. It only saves when you ask.
@@ -74,7 +75,7 @@ Open source under the MIT licence:
 https://github.com/MaxMil45/PointSave
 ```
 
-2,607 characters.
+2,769 characters.
 
 | Store | Limit for this field | Source |
 |---|---|---|
@@ -137,7 +138,7 @@ The Chrome listing page describes no search terms field ([Chrome: listing inform
 For Chrome's "Test instructions" tab and Edge's "Notes for certification". Both are optional.
 
 ```text
-No login is needed. Open a web page with pictures. Put the mouse on one and press Alt+S, or right-click it and choose "Save image as PNG". The file is saved to Downloads/Saved Images and a message appears at the bottom right. The toolbar popup sets the file type. If the shortcut does nothing, another extension may own Alt+S: set it on the browser's extension shortcuts page. Browser pages and extension stores are off limits to extensions.
+No login is needed. On install a page opens that says what is handled. Choose "Agree and turn on": nothing runs on any page before that. Open a web page with pictures. Put the mouse on one and press Alt+S, or right-click it and choose "Save image as PNG". The file is saved to Downloads/Saved Images and a message appears at the bottom right. The toolbar popup sets the file type and can turn the extension off. If the shortcut does nothing, another extension may own Alt+S: set it on the browser's extension shortcuts page. Browser pages and extension stores are off limits to extensions.
 ```
 
-441 characters.
+589 characters.
