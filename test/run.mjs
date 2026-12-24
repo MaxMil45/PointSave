@@ -245,6 +245,48 @@ async function suite(name, exe) {
       await check('message picture', 'webp'); await wait(300);
       await page.screenshot({ path: process.env.SHOT });
     }
+    if (!only || only.includes('undo')) {
+      const report = (label, pass, info) => { if (!pass) bad++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} undo: ${label}${pass ? '' : `  ${JSON.stringify(info)}`}`); };
+      const point = async () => { await page.mouse.move(5, 5); await page.mouse.move(170, 120, { steps: 4 }); await wait(400); };
+      // Our message is in a closed shadow root, which only our own scripts can open.
+      const message = () => sw.evaluate(async () => {
+        const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        return (await chrome.scripting.executeScript({ target: { tabId: t.id }, func: () => {
+          const root = [...document.documentElement.children].map(e => e instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(e)).find(r => r?.querySelector('[role=status]'));
+          const b = root?.querySelector('button'), r = b?.getBoundingClientRect();
+          return root ? { text: root.textContent, button: b?.textContent, at: r && [r.x + r.width / 2, r.y + r.height / 2] } : null;
+        } }))[0].result;
+      });
+      const listed = () => sw.evaluate(async () => (await chrome.downloads.search({})).length);
+      await page.goto(`${A}/page?c=png`, { waitUntil: 'networkidle0' }); await page.bringToFront(); await point();
+      const first = await go(), count = fs.readdirSync(dir).length, records = await listed();
+      await point();
+      const second = await go(), m = await message();
+      report('the message offers it', m?.button === 'Undo', m);
+      // Resting the mouse on the message keeps it there.
+      if (m?.at) await page.mouse.move(...m.at);
+      await wait(5500);
+      report('the message waits while the mouse is on it', !!await message());
+      if (m?.at) await page.mouse.click(...m.at);
+      for (let i = 0; i < 30 && fs.existsSync(second.path); i++) await wait(100);
+      await wait(300);
+      report('deletes the picture just saved, and only that one', !fs.existsSync(second.path) && fs.existsSync(first.path) && fs.readdirSync(dir).length === count && await listed() === records);
+      report('says so', /^Deleted/.test((await message())?.text), await message());
+      // A download that isn't ours, and one saved long ago, are left alone.
+      const kept = await sw.evaluate(async () => {
+        const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }), real = chrome.downloads.search, out = [];
+        const [item] = await real.call(chrome.downloads, { state: 'complete' });
+        for (const change of [{ byExtensionId: 'someone-else' }, { endTime: new Date(Date.now() - 3600000).toISOString() }]) {
+          chrome.downloads.search = async () => [{ ...item, ...change }];
+          try { await undo(t.id, item.id); } finally { chrome.downloads.search = real; }
+          out.push((await chrome.downloads.search({ id: item.id })).length);
+        }
+        return out;
+      });
+      report('leaves other downloads and old saves alone', kept.join() === '1,1' && fs.readdirSync(dir).length === count, kept);
+      await point(); await page.mouse.move(180, 130); await go(); await wait(4600);
+      report('the message still goes after four seconds', !await message());
+    }
     console.log(name, 'sample names:', fs.readdirSync(dir).slice(0, 4));
   } finally {
     await browser.close().catch(() => {});
