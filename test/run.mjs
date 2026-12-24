@@ -49,6 +49,11 @@ async function suite(name, exe) {
     if (p === 'clearframe') return send('text/html', '<html style="background:transparent"><body></body>');
     if (p === 'liar.png') return send('image/png', files['a.webp']);
     if (p === 'viewer.jpg') return send('text/html', '<h1>A page, not a picture</h1>');
+    // Loads on the page, then never answers again.
+    if (p === 'stuck.png' && hits.filter(h => h === p).length > 1) return;
+    if (p === 'stuck.png') return send('image/png', files['a.png']);
+    // Each picture only opens for the page it belongs to, and slowly enough that two saves overlap.
+    if (p === 'owned.png') return setTimeout(() => q.headers.referer === u.searchParams.get('for') ? send('image/png', files['a.png']) : refuse(403), 500);
     if (!files[p]) return refuse(404);
     send({ svg: 'image/svg+xml', jpg: 'image/jpeg' }[p.split('.')[1]] || `image/${p.split('.')[1]}`, files[p]);
   });
@@ -80,7 +85,7 @@ async function suite(name, exe) {
     blob: `${at('')}<script>fetch('/a.webp').then(r=>r.blob()).then(b=>t.src=URL.createObjectURL(b))</script>`,
     canvas: draw('/a.png'), tainted: draw(`${B}/a.png`),
     fading: '<style>@keyframes f{0%,99%{opacity:0.01}100%{opacity:1}}</style>' + at('/a.png', 'style="animation:f 1.6s both"'),
-    blurry: at('/tiny.png'), rotating: at('/rotating'), once: at('/once.png'),
+    blurry: at('/tiny.png'), stuck: at('/stuck.png'), rotating: at('/rotating'), once: at('/once.png'),
     layers: '<div id=t style="width:300px;height:200px;background:linear-gradient(#0000,#0003) 0 0/20px 20px,url(/a.png) center/cover"></div>',
     imageset: '<div id=t style="width:300px;height:200px;background:image-set(url(/small.png) 1x,url(/a.png) 2x) center/cover"></div>',
     contenturl: '<style>#t::before{content:url(/small.png);display:block;height:200px}</style><div id=t style="width:300px;height:200px"></div>',
@@ -230,6 +235,19 @@ async function suite(name, exe) {
 
     const only = process.argv[3]?.split(',');
     for (const c of Object.keys(want)) if (!only || only.includes(c)) await check(c, c);
+    if (!only || only.includes('svgalone')) {
+      // An SVG opened on its own, saved twice: our own message must not get in the way.
+      await page.goto(`${A}/v.svg`, { waitUntil: 'networkidle0' });
+      await page.bringToFront(); await wait(300);
+      await page.mouse.move(5, 5); await page.mouse.move(150, 120, { steps: 4 }); await wait(600);
+      await sw.evaluate(() => chrome.storage.local.set({ format: 'original' }));
+      const one = await go(), two = await go();
+      await sw.evaluate(() => chrome.storage.local.set({ format: 'png' }));
+      const same = [one, two].map(r => !!r.path && sha(fs.readFileSync(r.path)) === sha(files['v.svg']));
+      const pass = one.status === 'ok' && two.status === 'ok' && same.every(Boolean);
+      if (!pass) bad++;
+      console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} an SVG opened on its own saves twice, as the original file (${one.status}, ${two.status}, same bytes: ${same})`);
+    }
     if (!only) for (const c of ['webp', 'ad', 'adnested', 'fit', 'bg']) await check(`${c} at 150% zoom`, c, 1.5);
     if (!only) {
       // Pressing twice quickly must save once.
@@ -241,9 +259,88 @@ async function suite(name, exe) {
       if (!ok) bad++;
       console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} pressing twice saves once (${twice})`);
     }
+    const report = (label, pass, info) => { if (!pass) bad++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} ${label}${pass ? '' : `  ${JSON.stringify(info)}`}`); };
+    const show = async (p, url) => {
+      await p.goto(url, { waitUntil: 'networkidle0' });
+      await p.bringToFront(); await wait(300);
+      await p.mouse.move(5, 5); await p.mouse.move(170, 120, { steps: 4 }); await wait(400);
+    };
+    if (!only || only.includes('twotabs')) {
+      // Two tabs on different sites, saving pictures from the same third site at once.
+      pages.ownedA = at(`${B}/owned.png?for=${A}/`); pages.ownedB = at(`${B}/owned.png?for=${B}/`);
+      const other = await browser.newPage();
+      await show(page, `${A}/page?c=ownedA`); await show(other, `${B}/page?c=ownedB`);
+      // The one behind can't be compared with the screen, so look at what each request was given.
+      const got = await sw.evaluate(async () => {
+        const tabs = (await chrome.tabs.query({})).filter(t => /c=owned[AB]$/.test(t.url || ''));
+        return (await Promise.all(tabs.map(t => saveFromTab(t)))).map(r => [r.status, r.report?.map(x => x.why || x.w)]);
+      });
+      await other.close();
+      report('two tabs saving from one site at once each name their own page', got.length === 2 && got.every(([s, w]) => ['ok', 'unsure'].includes(s) && w?.[0] === 600), got);
+    }
+    if (!only || only.includes('switchtab')) {
+      // The user looks at another tab while the picture is being checked again.
+      const other = await browser.newPage();
+      // A normal web page: extensions can't take a snapshot of a blank tab anyway.
+      pages.green = '<style>body{background:#0f8!important}</style>'; await other.goto(`${A}/page?c=green`);
+      rotate = 0; await show(page, `${A}/page?c=rotating`);
+      const saving = sw.evaluate(async () => { const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }); const r = await saveFromTab(t); return { status: r.status, thumb: r.screenshot?.thumb }; });
+      await wait(500); await other.bringToFront();
+      const r = await saving;
+      const green = r.thumb && await other.evaluate(async u => { const i = new Image(); i.src = u; await i.decode(); const g = document.createElement('canvas').getContext('2d'); g.drawImage(i, 0, 0); return [[5, 5], [50, 30], [100, 60]].every(([x, y]) => { const [r, gr, b] = g.getImageData(x, y, 1, 1).data; return r < 9 && gr > 246 && Math.abs(b - 136) < 9; }); }, r.thumb);
+      await other.close();
+      report('switching tabs during a save never offers a screenshot of the other tab', r.status === 'unsure' && !green, { status: r.status, green });
+    }
+    if (!only || only.includes('stuck')) {
+      hits.length = 0; await show(page, `${A}/page?c=stuck`);
+      const t0 = Date.now(), r = await Promise.race([go(), wait(45000).then(() => ({ status: 'still busy' }))]);
+      report(`a site that stops answering is given up on (${Math.round((Date.now() - t0) / 1000)} s)`, r.status === 'none', r);
+    }
     if (process.env.SHOT) {
       await check('message picture', 'webp'); await wait(300);
       await page.screenshot({ path: process.env.SHOT });
+    }
+    if (!only || only.includes('undo')) {
+      const report = (label, pass, info) => { if (!pass) bad++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} undo: ${label}${pass ? '' : `  ${JSON.stringify(info)}`}`); };
+      const point = async () => { await page.mouse.move(5, 5); await page.mouse.move(170, 120, { steps: 4 }); await wait(400); };
+      // Our message is in a closed shadow root, which only our own scripts can open.
+      const message = () => sw.evaluate(async () => {
+        const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        return (await chrome.scripting.executeScript({ target: { tabId: t.id }, func: () => {
+          const root = [...document.documentElement.children].map(e => e instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(e)).find(r => r?.querySelector('[role=status]'));
+          const b = root?.querySelector('button'), r = b?.getBoundingClientRect();
+          return root ? { text: root.textContent, button: b?.textContent, at: r && [r.x + r.width / 2, r.y + r.height / 2] } : null;
+        } }))[0].result;
+      });
+      const listed = () => sw.evaluate(async () => (await chrome.downloads.search({})).length);
+      await page.goto(`${A}/page?c=png`, { waitUntil: 'networkidle0' }); await page.bringToFront(); await point();
+      const first = await go(), count = fs.readdirSync(dir).length, records = await listed();
+      await point();
+      const second = await go(), m = await message();
+      report('the message offers it', m?.button === 'Undo', m);
+      // Resting the mouse on the message keeps it there.
+      if (m?.at) await page.mouse.move(...m.at);
+      await wait(5500);
+      report('the message waits while the mouse is on it', !!await message());
+      if (m?.at) await page.mouse.click(...m.at);
+      for (let i = 0; i < 30 && fs.existsSync(second.path); i++) await wait(100);
+      await wait(300);
+      report('deletes the picture just saved, and only that one', !fs.existsSync(second.path) && fs.existsSync(first.path) && fs.readdirSync(dir).length === count && await listed() === records);
+      report('says so', /^Deleted/.test((await message())?.text), await message());
+      // A download that isn't ours, and one saved long ago, are left alone.
+      const kept = await sw.evaluate(async () => {
+        const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }), real = chrome.downloads.search, out = [];
+        const [item] = await real.call(chrome.downloads, { state: 'complete' });
+        for (const change of [{ byExtensionId: 'someone-else' }, { endTime: new Date(Date.now() - 3600000).toISOString() }]) {
+          chrome.downloads.search = async () => [{ ...item, ...change }];
+          try { await undo(t.id, item.id); } finally { chrome.downloads.search = real; }
+          out.push((await chrome.downloads.search({ id: item.id })).length);
+        }
+        return out;
+      });
+      report('leaves other downloads and old saves alone', kept.join() === '1,1' && fs.readdirSync(dir).length === count, kept);
+      await point(); await page.mouse.move(180, 130); await go(); await wait(4600);
+      report('the message still goes after four seconds', !await message());
     }
     console.log(name, 'sample names:', fs.readdirSync(dir).slice(0, 4));
   } finally {

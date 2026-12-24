@@ -7,11 +7,22 @@
   const listening = new AbortController(), how = { capture: true, passive: true, signal: listening.signal };
 
   const note = e => ({ t: Date.now(), fine: performance.timeOrigin + e.timeStamp, x: e.clientX, y: e.clientY, sx: e.screenX, sy: e.screenY });
-  for (const type of ['pointermove', 'pointerover', 'pointerdown'])
-    window.addEventListener(type, e => { if (e.isTrusted) last = note(e); }, how);
-  // The mouse went into a frame, or out of this one.
-  window.addEventListener('pointerout', e => { if (e.isTrusted && last && (!e.relatedTarget || e.relatedTarget instanceof HTMLIFrameElement)) last.out = true; }, how);
-  window.addEventListener('contextmenu', e => { if (e.isTrusted) menu = last = note(e); }, how);
+  const seen = e => { if (e.isTrusted) last = note(e); };
+  const heard = {
+    pointermove: seen, pointerover: seen, pointerdown: seen,
+    // The mouse went into a frame, or out of this one.
+    pointerout: e => { if (e.isTrusted && last && (!e.relatedTarget || e.relatedTarget instanceof HTMLIFrameElement)) last.out = true; },
+    contextmenu: e => { if (e.isTrusted) menu = last = note(e); },
+    message: e => passing(e),
+    // A page brought back by the Back button may have missed being turned off.
+    pageshow: e => { if (e.persisted) check().catch(() => {}); }
+  };
+  // Adding the same listener twice does nothing.
+  const listen = () => { for (const [type, act] of Object.entries(heard)) window.addEventListener(type, act, how); };
+  listen();
+  // Many ads are written into an empty frame with document.write(), which removes every listener. So add them again.
+  const rewritten = new MutationObserver(listen);
+  rewritten.observe(document, { childList: true });
 
   const shadowOf = el => {
     try { return el.shadowRoot || (el instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(el)); } catch { return null; }
@@ -106,7 +117,13 @@
   }
 
   // The next element out, as drawn: through shadow roots and the slots their contents sit in.
-  const outer = p => p.assignedSlot || p.parentNode || p.host;
+  // The page can't see the slots of a closed shadow root, but we can look for ours in there.
+  const closedSlot = p => {
+    const box = p.parentNode;
+    if (!(box instanceof HTMLElement) || box.shadowRoot) return null;
+    return [...shadowOf(box)?.querySelectorAll('slot') || []].find(s => s.assignedNodes().includes(p));
+  };
+  const outer = p => p.assignedSlot || closedSlot(p) || p.parentNode || p.host;
 
   function boxOf(el, padding) {
     const r = el.getBoundingClientRect(), s = getComputedStyle(el);
@@ -288,7 +305,9 @@
     }
     if (el instanceof SVGSVGElement) {
       const box = plain();
-      if (box.w >= 48 && box.h >= 48) return [{ ...make('image', [svgText(el, box)], box, { mode: 'img', size: 'contain', pos: '50% 50%' }), drawing: true },
+      // An SVG opened on its own is a file already. The copy is only for when that can't be read.
+      const own = el === document.documentElement ? [location.href] : [];
+      if (box.w >= 48 && box.h >= 48) return [{ ...make('image', [...own, svgText(el, box)], box, { mode: 'img', size: 'contain', pos: '50% 50%' }), drawing: true },
         // A photo set inside a drawing, as many sites do for avatars and cut-out shapes.
         ...el.querySelectorAll('image').length === 1 ? [el.querySelector('image')].map(i => make('image', [abs(i.href.baseVal)], box, svgFit(i))) : []];
     }
@@ -339,7 +358,7 @@
     yield* root.querySelectorAll('iframe');
     for (const el of root.querySelectorAll('*')) { const s = shadowOf(el); if (s) yield* everyFrame(s); }
   }
-  window.addEventListener('message', e => {
+  function passing(e) {
     if (!code || e.data?.code !== code) return;
     e.stopImmediatePropagation();
     const { up, x, y, k, clip } = e.data;
@@ -356,7 +375,7 @@
       if (window === window.top) passed = at; else window.parent.postMessage({ code, up, ...at }, '*');
       return;
     }
-  }, { capture: true, signal: listening.signal });
+  }
   const arm = c => { code = c; passed = null; };
   const passedOn = c => (code === c ? passed : null);
   function passDown(c, i) { const b = below[i]; b?.el.contentWindow?.postMessage({ code: c, x: b.x, y: b.y }, '*'); }
@@ -408,15 +427,26 @@
       if (i > 0) list.unshift(...list.splice(i, 1));
     }
     list.length = Math.min(list.length, 6);
+    pictures = list.map(h => h.el);
     below = list.map(h => h.frame && { el: h.el, ...h.frame });
     return list.map(({ el, frame, ...h }, i) => frame ? { frame: i, guess: h.guess } : { shows: h.guess ? null : uncovered(el, h.clip), ...h, title: document.title, page: location.href });
   }
 
+  // Sites often throw a blob: address away once the picture shows. The picture itself is still there to copy.
+  function copyShown(url) {
+    const img = pictures.find(el => el instanceof HTMLImageElement && el.currentSrc === url && el.naturalWidth);
+    if (!img || !url.startsWith('blob:')) return null;
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    try { c.getContext('2d').drawImage(img, 0, 0); return c.toDataURL('image/png'); } catch { return null; }
+  }
+
+  let pictures = [];
   async function read(url) {
     try {
-      const blob = await (await fetch(url, { credentials: 'same-origin' })).blob();
+      const blob = await (await fetch(url, { credentials: 'same-origin', signal: AbortSignal.timeout(10000) })).blob();
       return await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(blob); });
-    } catch { return null; }
+    } catch { return copyShown(url); }
   }
 
   // Our own message must not end up in the snapshot.
@@ -445,24 +475,28 @@
     for (const a of actions) {
       const b = css(make('button'), 'margin:8px 8px 0 0;padding:5px 10px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:600 13px "Segoe UI",sans-serif;cursor:pointer');
       b.textContent = a.label;
-      b.onclick = e => { if (e.isTrusted) { host.remove(); chrome.runtime.sendMessage({ to: 'background', op: 'store', file: a.file }); } };
+      b.onclick = e => { if (e.isTrusted) { host.remove(); chrome.runtime.sendMessage({ to: 'background', ...a.undo ? { op: 'undo', id: a.undo } : { op: 'store', file: a.file } }); } };
       text.append(b);
     }
     card.append(text);
     host.attachShadow({ mode: 'closed' }).append(card);
+    // "Saved" goes away as quickly as it always has, unless the mouse is on it.
+    if (actions[0]?.undo) setTimeout(function leave() { if (host.matches(':hover')) setTimeout(leave, 1000); else host.remove(); }, 4000);
     const root = document.documentElement;
     if (root instanceof SVGElement) {
       const holder = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
       holder.setAttribute('width', '100%'); holder.setAttribute('height', '100%');
       holder.append(host); root.append(holder);
+      host.remove = () => holder.remove(); // left behind, it would cover the picture next time
     } else root.append(host);
     try { host.popover = 'manual'; host.showPopover(); css(host, host.style.cssText + ';display:block'); } catch { /* still visible through z-index */ }
-    setTimeout(() => host.remove(), actions.length ? 15000 : 4000);
+    // The next message replaces "Getting the image", so that one stays as long as a slow site may take.
+    setTimeout(() => host.remove(), actions.length ? 15000 : tone === 'busy' ? 40000 : 4000);
   }
 
   // Turning PointSave off stops everything here.
   function stop() {
-    listening.abort(); toastHost?.remove(); toastHost = null;
+    listening.abort(); rewritten.disconnect(); toastHost?.remove(); toastHost = null;
     last = menu = null;
     chrome.storage?.onChanged.removeListener(changed);
     delete globalThis.__imageSaver;
@@ -470,8 +504,6 @@
   const check = async () => { if (!(await chrome.storage.local.get('agreed')).agreed) stop(); };
   const changed = changes => { if (changes.agreed && !changes.agreed.newValue) stop(); };
   chrome.storage.onChanged.addListener(changed);
-  // A page brought back by the Back button may have missed that.
-  window.addEventListener('pageshow', e => { if (e.persisted) check().catch(() => {}); }, how);
 
   globalThis.__imageSaver = {
     alive: () => !!chrome.runtime?.id, stop,

@@ -11,6 +11,7 @@ chrome.commands.onCommand.addListener((name, tab) => { if (name === 'save-image'
 chrome.contextMenus.onClicked.addListener((_info, tab) => { if (tab) saveFromTab(tab, true); });
 chrome.runtime.onMessage.addListener((m, sender) => {
   if (m.to === 'background' && m.op === 'store' && sender.tab && m.file?.url?.startsWith(`blob:${location.origin}/`)) store(sender.tab.id, m.file);
+  if (m.to === 'background' && m.op === 'undo' && sender.tab && Number.isInteger(m.id)) undo(sender.tab.id, m.id);
 });
 
 const call = async (tabId, frameId, method, ...args) => (await chrome.scripting.executeScript({
@@ -28,9 +29,16 @@ async function offscreen(message) {
   return chrome.runtime.sendMessage({ to: 'offscreen', ...message });
 }
 
-async function snapshot(windowId) {
+// The browser snapshots whichever tab is in front. If that is no longer ours, there is nothing to compare with.
+async function snapshot(tabId) {
+  const inFront = async () => { const t = await chrome.tabs.get(tabId).catch(() => null); return t?.active ? t.windowId : null; };
   for (let i = 0; i < 3; i++) {
-    try { return await chrome.tabs.captureVisibleTab(windowId, { format: 'png' }); } catch { await sleep(600); }
+    const windowId = await inFront();
+    if (windowId === null) return null;
+    try {
+      const shot = await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
+      return await inFront() === windowId ? shot : null;
+    } catch { await sleep(600); }
   }
   return null;
 }
@@ -44,13 +52,17 @@ async function withReferrer(page, urls, work) {
   const domains = [...new Set(urls.filter(u => /^https?:/.test(u) && URL.canParse(u)).map(u => new URL(u).hostname))];
   if (!domains.length || !/^https?:/.test(page)) return work();
   await cleaned;
-  const id = ruleId = ruleId % 1000 + 1;
-  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id], addRules: [{
-    id, condition: { requestDomains: domains, initiatorDomains: [chrome.runtime.id], resourceTypes: ['xmlhttprequest'] },
+  const rule = (priority, condition) => ({
+    id: ruleId = ruleId % 100000 + 1, priority, condition: { ...condition, initiatorDomains: [chrome.runtime.id], resourceTypes: ['xmlhttprequest'] },
     action: { type: 'modifyHeaders', requestHeaders: [{ header: 'referer', operation: 'set', value: new URL(page).origin + '/' }] }
-  }] }).catch(e => console.warn('PointSave referrer:', e));
+  });
+  // Two saves at once may need different referrers for the same site, so the exact address comes first.
+  // The rule for the whole site catches redirects. In a filter, * stands for anything and ^ and | are special.
+  const exact = [...new Set(urls.filter(u => /^https?:/.test(u) && u.length < 2000).map(u => u.split('#')[0].replace(/[\^|]/g, '*')))];
+  const rules = [rule(1, { requestDomains: domains }), ...exact.map(u => rule(2, { urlFilter: `|${u}|`, isUrlFilterCaseSensitive: true }))], ids = rules.map(r => r.id);
+  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: ids, addRules: rules }).catch(e => console.warn('PointSave referrer:', e));
   try { return await work(); }
-  finally { chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id] }).catch(() => {}); }
+  finally { chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: ids }).catch(() => {}); }
 }
 
 // Holding or double-tapping the shortcut must not save the same picture twice.
@@ -132,7 +144,7 @@ async function run(tab, useMenu) {
     const place = await placeOf(at.frameId), { x, y } = at.result.p;
     return place ? lookAt(tabId, 0, { x: place.x + x * place.k, y: place.y + y * place.k }) : [];
   };
-  const look = () => Promise.all([search(), snapshot(tab.windowId)]);
+  const look = () => Promise.all([search(), snapshot(tabId)]);
   const [hits, shot] = await look();
   if (!hits.length) return noImage(tabId);
 
@@ -175,10 +187,10 @@ async function run(tab, useMenu) {
       await call(tabId, 0, 'hideToast'); await sleep(600);
       places.clear(); places.set(0, { x: 0, y: 0, k: 1 });
       // Measure before and after the snapshot. If the picture moved in between, try places along the way.
-      const before = await search(), shot2 = await snapshot(tab.windowId), hits2 = await search();
+      const before = await search(), shot2 = await snapshot(tabId), hits2 = await search();
       // A canvas or video that has redrawn has a new address, so go by its kind.
       const hit2 = hits2.find(h => h.urls[0] === hit.urls[0]) || hits2.find(h => h.kind === hit.kind && h.urls[0]?.startsWith('data:') && hit.urls[0]?.startsWith('data:'));
-      if (hit2) {
+      if (hit2 && shot2) {
         const from = before.find(h => h.urls[0] === hit2.urls[0] && h.frameId === hit2.frameId);
         const moved = from && !hit2.turn && Math.hypot(from.box.x - hit2.box.x, from.box.y - hit2.box.y) > 1;
         const along = (a, b, t) => ({ ...b, x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, w: a.w + (b.w - a.w) * t, h: a.h + (b.h - a.h) * t });
@@ -226,7 +238,8 @@ async function store(tabId, file) {
     if (item?.state !== 'complete' || item.fileSize !== file.bytes) throw new Error(item?.error || 'incomplete');
     const small = !file.screenshot && Math.max(file.w, file.h) < 400;
     await toast(tabId, { tone: 'good', title: file.screenshot ? 'Screenshot saved' : 'Saved', thumb: file.thumb,
-      detail: `${item.filename.split(/[\\/]/).pop()} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${file.cut ? ' · cut from a sheet of icons' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}` });
+      detail: `${item.filename.split(/[\\/]/).pop()} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${file.cut ? ' · cut from a sheet of icons' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}`,
+      actions: [{ label: 'Undo', undo: id }] });
     return { path: item.filename };
   } catch (e) {
     // The browser's own setting wins over ours, so all we can do is point at it.
@@ -234,5 +247,19 @@ async function store(tabId, file) {
     await toast(tabId, asked ? { tone: 'warn', title: 'Not saved', detail: 'The save was cancelled. If your browser asks where to save every time, turn that off: click the PointSave icon, then Download settings.' }
       : { tone: 'bad', title: "The file didn't save", detail: String(e.message || e) });
     return { status: 'error', error: String(e) };
+  }
+}
+
+// Deletes a picture we saved in the last few minutes, and nothing else.
+async function undo(tabId, id) {
+  try {
+    const [item] = await chrome.downloads.search({ id });
+    if (item?.byExtensionId !== chrome.runtime.id || item.state !== 'complete' || Date.now() - Date.parse(item.endTime) > 300000) throw new Error('not a recent save');
+    await chrome.downloads.removeFile(id);
+    await chrome.downloads.erase({ id });
+    await toast(tabId, { tone: 'good', title: 'Deleted', detail: item.filename.split(/[\\/]/).pop() });
+  } catch (e) {
+    console.warn('PointSave undo:', e);
+    await toast(tabId, { tone: 'bad', title: "Couldn't delete it", detail: 'The picture is still in your Saved Images folder, unless you moved it.' });
   }
 }

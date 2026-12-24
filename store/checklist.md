@@ -54,11 +54,11 @@ Each new upload needs a higher `version` in `manifest.json` ([Chrome: prepare](h
 |---|---|---|---|---|
 | Icon in the zip | Both | 128 × 128 PNG | Required | **Have**: `extension/icons/128.png`. See the note below |
 | Small icons | Both | 16, 32 and 48 square | Used by the browser | **Have** |
-| Screenshots | Chrome | 1280 × 800 (or 640 × 400), 1 to 5 | At least 1 required | **Missing** |
+| Screenshots | Chrome | 1280 × 800 (or 640 × 400), 1 to 5 | At least 1 required | **Have**: [five](#screenshots) |
 | Small promo tile | Chrome | 440 × 280 PNG or JPEG | Optional. Items without one are shown after items with one | **Missing** |
 | Marquee | Chrome | 1400 × 560 PNG or JPEG | Optional | **Missing** |
 | Extension logo | Edge | Square. 300 × 300 recommended, 128 × 128 minimum | Required | **Have** at the minimum (`128.png`). 300 × 300 is **missing** |
-| Screenshots | Edge | 1280 × 800 (or 640 × 480), up to 6 | Optional | **Missing** |
+| Screenshots | Edge | 1280 × 800 (or 640 × 480), up to 6 | Optional | **Have**: [five](#screenshots) |
 | Small promotional tile | Edge | 440 × 280 | Optional | **Missing** |
 | Large promotional tile | Edge | 1400 × 560 PNG | Optional | **Missing** |
 
@@ -68,15 +68,19 @@ Sources: [Chrome: images](https://developer.chrome.com/docs/webstore/images) and
 
 `docs/saved.png` and `docs/blurry.png` are 1827 × 1053 and `docs/banner.png` is 1920 × 600. None fits a store slot as it is.
 
-### Screenshots to make
+### Screenshots
 
-At 1280 × 800, so one set fits both stores. Full bleed, square corners, not blurred or stretched, little added text. Use made-up pages, not other people's sites or pictures. Show no user numbers, ratings or prices.
+In `store/screenshots`. At 1280 × 800, so one set fits both stores. Full bleed, square corners, not blurred or stretched, little added text. Use made-up pages, not other people's sites or pictures. Show no user numbers, ratings or prices.
 
-1. A picture saved at full size, with the "Saved" message.
-2. The "Low quality. Save anyway?" warning.
-3. The right-click menu with "Save image as PNG".
-4. The toolbar popup.
-5. An awkward picture saved, such as a background or one under an invisible layer.
+1. `1-saved.png`: a picture saved at full size, with the "Saved" message.
+2. `2-low-quality.png`: the "Low quality. Save anyway?" warning.
+3. `3-right-click-chrome.png` or `3-right-click-edge.png`: the menu with "Save image as PNG".
+4. `4-popup-chrome.png` or `4-popup-edge.png`: the toolbar popup.
+5. `5-hidden-behind-a-layer.png`: a background picture under an invisible layer, saved.
+
+1, 2 and 5 show no browser parts, so both stores can use them. The mouse pointer in those three is drawn in, because the browser leaves it out of a page capture. Everything else is as it appeared.
+
+If the messages or popup change, take them again: `cd test`, then `node screenshots.mjs chrome` and `node screenshots.mjs edge`. Look at each one before uploading.
 
 For the Edge listing, take them in Edge and keep other browsers' names and buttons out of shot.
 

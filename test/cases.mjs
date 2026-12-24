@@ -52,6 +52,15 @@ export const make=(at,A,B)=>{const P={},W={};
  add('maskicon',`<div id=t style="width:80px;height:80px;background:#c00;mask:url(/logodark.png) center/contain no-repeat;-webkit-mask:url(/logodark.png) center/contain no-repeat"></div>`,ok(500));
  add('pseudohalf',`<style>#t{${box}width:600px}#t::before{content:"";position:absolute;right:0;top:0;width:50%;height:100%;background:url(/a.png) center/cover}</style><div id=t data-px=.75></div>`,a);
  add('pseudodim',`<style>#t{${box}}#t::before{content:"";position:absolute;inset:0;background:url(/a.png) center/cover;opacity:.4}</style><div id=t></div>`,a);
+ // Written into an empty frame, as many ads are. That removes every listener the frame had.
+ const written=(id,layer='')=>`<div style="${box}"><iframe id=${id} width=300 height=200 style="border:0"></iframe>${layer}</div><script>{const d=document.querySelector('iframe').contentDocument;d.open();d.write('<!doctype html><body style="margin:0"><img src="${A}/a.png" width=300 height=200>');d.close()}</script>`;
+ add('adwritten',written('t'),a);
+ add('adwrittenlayer',written('f','<a id=t href="/clicked" style="position:absolute;inset:0"></a>'),a);
+ // Mirrored or inverted by a box the page can't look into.
+ const closed=css=>`<div id=t style="display:block;width:300px;height:200px"><img src="/a.png" width=300 height=200 style="display:block"></div><script>t.attachShadow({mode:'closed'}).innerHTML='<div style="${css}"><slot></slot></div>'</script>`;
+ add('slotclosedflip',closed('transform:scaleX(-1)'),a);
+ add('slotclosedinvert',closed('filter:invert(1)'),a);
+ add('blobrevoked',`${at('')}<script>fetch('/a.webp').then(r=>r.blob()).then(b=>{const u=URL.createObjectURL(b);t.onload=()=>URL.revokeObjectURL(u);t.src=u})</script>`,ok(600));
  // maps, frames, zoom
  add('imagemap',`<img id=t src="/a.png" width=300 height=200 usemap="#m"><map name=m><area shape=rect coords="0,0,300,200" href="/clicked"></map>`,a);
  add('csszoom',`<div style="zoom:.8"><img id=t src="/a.png" width=400 height=267 style="padding:10px;margin-left:120px"></div>`,a);
@@ -79,6 +88,11 @@ export const make=(at,A,B)=>{const P={},W={};
  add('svgpattern',`<svg id=t width=300 height=200 viewBox="0 0 300 200"><defs><pattern id=p width=1 height=1 patternContentUnits="objectBoundingBox"><image href="/a.png" width=1 height=1 preserveAspectRatio="none"/></pattern></defs><rect width=300 height=200 rx=20 fill="url(#p)"/></svg>`,a);
  add('twoverlay',`<div id=t style="${box}">${img('/a.png',abs)}<div style="position:absolute;inset:0;background:color-mix(in oklab,black 50%,transparent)"><b style="color:#fff">Title</b></div></div>`,a);
  add('twoverlaybg',`<div style="${hero}background:url(/hero.png) center/cover"><div id=t style="position:absolute;left:200px;top:80px;width:300px;height:200px">${img('/a.png',abs)}<div style="position:absolute;inset:0;background:color-mix(in oklab,black 50%,transparent)"></div></div></div>`,a);
+ // SVGs without a set size on the page: drawn at their own size, or fitted to the box if they have none.
+ add('svgbgown',`<div id=t style="width:400px;height:300px;background:url(/v.svg) no-repeat #eee"></div>`,ok(2048));
+ add('svgbgnosize',`<div id=t style="width:400px;height:300px;background:url(/vb.svg) no-repeat #eee"></div>`,ok(2048));
+ add('svgfitnone',`<img id=t src="/v.svg" style="width:400px;height:300px;object-fit:none;background:#eee">`,ok(2048));
+ add('svgscaledown',`<img id=t src="/v.svg" style="width:400px;height:300px;object-fit:scale-down;background:#eee">`,ok(2048));
  // files
  add('arty',`<picture><source media="(min-width:600px)" srcset="/square.png"><img id=t src="/a.png" width=250></picture>`,ok(500,'square.png'));
  add('blurup',`<div id=t style="${box}overflow:hidden">${img('/tiny.png',abs+'filter:blur(20px);transform:scale(1.1)')}${img('/a.png',abs)}</div>`,a);
