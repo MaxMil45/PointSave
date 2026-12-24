@@ -81,6 +81,7 @@
   };
   chrome.storage.onChanged.addListener(changes => {
     if (changes.agreed) show();
+    if (changes.format) for (const r of document.querySelectorAll('[name=format]')) r.checked = r.value === (changes.format.newValue || 'png');
     if (changes.folders) sites.checked = changes.folders.newValue === true;
     if (changes.duplicates) dup.checked = changes.duplicates.newValue !== false;
   });

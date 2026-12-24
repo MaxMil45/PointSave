@@ -1,11 +1,14 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><title>PointSave</title>
 <style>
-:root{color-scheme:light dark}body{width:330px;margin:0;padding:14px 16px;font:14px/1.45 "Segoe UI",sans-serif}
+:root{color-scheme:light dark}body{width:354px;margin:0;padding:12px 16px;font:14px/1.35 "Segoe UI",sans-serif}
 h1{font-size:16px;margin:0 0 8px}p{margin:0 0 12px}kbd{padding:1px 6px;border:1px solid #8888;border-radius:4px;font:inherit;font-weight:600}
-label{display:block;margin:6px 0}button{margin-top:10px;padding:6px 10px;font:inherit;cursor:pointer}
+.shortcuts{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center}.shortcuts kbd{text-align:center}
+fieldset{margin:0;padding:0;border:0}legend{font-weight:600;padding:0}
+.formats{display:grid;grid-template-columns:1fr 1fr}.formats label{margin:3px 0}.formats input{vertical-align:-1px}
+label{display:block;margin:6px 0}button{margin-top:10px;padding:5px 10px;font:inherit;cursor:pointer}
 .row{display:flex;align-items:center;gap:8px;margin:6px 0 4px}.row button{margin-top:0}.note{opacity:.75;font-size:13px}
-h2{font-size:14px;margin:0 0 4px}section{margin:12px 0 0;padding:10px 0 0;border-top:1px solid #8885}
-ul{margin:0;padding:0;list-style:none}li{display:flex;align-items:center;gap:10px;margin-top:6px}
+h2{font-size:14px;margin:0 0 4px}section{margin:10px 0 0;padding:8px 0 0;border-top:1px solid #8885}
+ul{margin:0;padding:0;list-style:none}li{display:flex;align-items:center;gap:10px;margin-top:4px}
 li div{flex:1;min-width:0}li b,li time{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 li b{font-weight:600}li button{margin:0;padding:5px 8px;border:1px solid #8887;background:transparent;color:inherit;border-radius:5px;font-size:13px}
 li button:hover{background:#8882}button:focus-visible{outline:2px solid #5085ff;outline-offset:2px}
@@ -19,9 +22,18 @@ li button:hover{background:#8882}button:focus-visible{outline:2px solid #5085ff;
 <button id="setup" style="margin-top:0">Read and turn on</button>
 </div>
 <div id="ison" hidden>
-<p>Point at a picture and press <kbd id="key">Alt+S</kbd> to save or <kbd id="copyKey">Alt+C</kbd> to copy a PNG without saving. You can also right-click and choose <b>Save image as PNG</b>.</p>
-<label><input type="radio" name="format" value="png"> Always save as PNG</label>
-<label><input type="radio" name="format" value="original"> Keep the site's original file</label>
+<p class="shortcuts"><kbd id="key">Alt+S</kbd> Save the picture under the mouse
+<kbd id="copyKey">Alt+C</kbd> Copy a PNG without saving</p>
+<fieldset aria-describedby="formatHelp">
+<legend>Save pictures as</legend>
+<div class="formats">
+<label><input type="radio" name="format" value="png"> PNG</label>
+<label><input type="radio" name="format" value="original"> Original file</label>
+<label><input type="radio" name="format" value="jpg"> JPG</label>
+<label><input type="radio" name="format" value="webp"> WebP</label>
+</div>
+<div class="note" id="formatHelp">JPG turns transparent areas white. Animations keep their original format.</div>
+</fieldset>
 <label style="margin-top:10px" title="Uses the top page’s hostname. Incognito saves stay in Saved Images."><input type="checkbox" id="folders"> A folder per website</label>
 <label><input type="checkbox" id="duplicates"> Tell me if I already saved a picture</label>
 <div class="row"><button id="forget">Forget these</button><span id="forgotten" class="note" role="status"></span></div>
@@ -34,7 +46,7 @@ li button:hover{background:#8882}button:focus-visible{outline:2px solid #5085ff;
 <button id="folder">Open Downloads</button><button id="keys">Change shortcuts</button>
 <button id="settings">Download settings</button><button id="turnoff">Turn off</button>
 </div>
-<p class="note" style="margin:12px 0 0">Asked where to save every time? Turn that off in Download settings.</p>
+<p class="note" style="margin:12px 0 0">To skip Save As, open Download settings.</p>
 </div>
 <p id="problem" role="alert" style="margin:0"></p>
 <script src="popup.js"></script></html>

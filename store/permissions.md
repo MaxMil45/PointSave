@@ -21,7 +21,7 @@ PointSave uses downloads to save the chosen picture into a "Saved Images" folder
 ### offscreen
 
 ```text
-A hidden extension page does image work that a service worker cannot do: it opens pictures, including SVG, compares them with a snapshot of the tab, converts them to PNG in a worker, computes a small visual fingerprint locally to spot repeat saves, and makes the blob address that is then downloaded. It shows nothing and loads no web page.
+A hidden extension page does image work that a service worker cannot do: it opens pictures, including SVG, compares them with a snapshot of the tab, makes PNG, JPG and WebP files in a worker, previews and crops the visible picture area on request, computes a small visual fingerprint locally to spot repeat saves, and makes the blob address that is then downloaded. It shows nothing and loads no web page.
 ```
 
 ### scripting
@@ -33,13 +33,13 @@ Runs the extension's own packaged script in the tab. When the user saves or copi
 ### storage
 
 ```text
-Stores locally (never synced) whether the user has agreed to turn the extension on, that the page asking for it has been shown, whether to save as PNG or keep the site's original file type, whether to use website folders, whether repeat alerts are on, and (while on) a capped list of up to 500 visual fingerprints with file name, date and download number for pictures saved in normal windows. The list contains no page addresses or private saves, and the user can clear the list with "Forget these" in the popup.
+Stores locally (never synced) whether the user has agreed to turn the extension on, that the page asking for it has been shown, the file type (PNG, original, JPG or WebP), whether to use website folders, whether repeat alerts are on, and (while on) a capped list of up to 500 visual fingerprints with file name, date and download number for pictures saved in normal windows. The list contains no page addresses or private saves, and the user can clear the list with "Forget these" in the popup.
 ```
 
 ### contextMenus
 
 ```text
-Adds one right-click item, "Save image as PNG". It appears on page areas, links and frames as well as images, because many pictures are backgrounds or sit under other layers.
+Adds one right-click item, "Save image as PNG" by default. Its title follows the chosen file type. It appears on page areas, links and frames as well as images, because many pictures are backgrounds or sit under other layers.
 ```
 
 ### declarativeNetRequestWithHostAccess
@@ -89,7 +89,7 @@ Manifest V3 requires all logic to be in the package. Fetching things such as ima
 | Picture addresses, links, styles, descriptions, and the title and address of the page or frame | Read from the page when the user saves or copies | `content.js`, `describe`, `imgUrls` and `find` |
 | Drawings, canvases and the current video frame | Copied when the user points at one and asks to save or copy | `content.js` 194–214 and 275–288 |
 | Position under the mouse, between frames | Passed between a page and its frames with `postMessage`, marked with a one-time code. A page that listens could see the position, which it can already read for itself | `content.js` 342–363 |
-| Snapshot of the visible tab | Taken when the user saves or copies, to check the file. Not stored or sent. Part of it can be saved as a file, but only if the user chooses "Save screenshot". "Copy screenshot" copies that part to the clipboard | `background.js` 29–36; `offscreen.js` 363–374 |
+| Snapshot of the visible tab | Taken when the user saves or copies, to check the file. Not stored or sent. Part of it can be saved as a file, but only if the user chooses "Save screenshot". Crop offers a temporary preview of just the visible picture area and lets the user save a smaller part. "Copy screenshot" copies that part to the clipboard | `background.js` 29–36; `offscreen.js` 363–374 |
 | Requests for pictures | Sent to the sites that host them. **They may include the user's cookies for those sites.** The address comes from the page, so it can be plain `http` | `offscreen.js` 39 |
 | Guessed addresses of bigger copies | Also requested, so a site may see requests for files the page did not load | `larger.js`; `offscreen.js` 293 |
 | Origin of the page | Sent as the Referer to those hosts | `background.js` 45–51 |

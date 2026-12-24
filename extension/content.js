@@ -482,17 +482,139 @@
     }
   }
 
+  const css = (el, s) => { el.style.cssText = s; return el; };
+  const make = tag => document.createElementNS('http://www.w3.org/1999/xhtml', tag); // the page may be a bare SVG file
+
+  async function cropScreenshot(request, previous) {
+    const failed = () => toast({ tone: 'warn', title: 'Crop expired', detail: 'Point at the picture and try again. Nothing was saved.' });
+    const start = await chrome.runtime.sendMessage({ ...request, op: 'openCrop' }).catch(() => null);
+    if (previous !== toastHost || !previous.isConnected) return;
+    if (!start?.preview) return failed();
+    // Draw the clipped preview inside the closed root. No page image URL or draggable image.
+    const bitmap = await fetch(start.preview).then(r => r.blob()).then(blob => createImageBitmap(blob)).catch(() => null);
+    if (previous !== toastHost || !previous.isConnected) { bitmap?.close(); return; }
+    if (!bitmap) return failed();
+    previous.remove();
+    const host = toastHost = css(make('div'), 'all:initial!important');
+    const root = host.attachShadow({ mode: 'closed' });
+    const dialog = css(make('dialog'), 'padding:22px;border:0;border-radius:14px;background:#1c1f24;color:white;box-shadow:0 12px 60px #0007;font:14px/1.45 "Segoe UI",sans-serif;max-width:90vw;max-height:90vh;box-sizing:border-box');
+    dialog.setAttribute('aria-label', 'Crop screenshot');
+    const header = css(make('div'), 'display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px;font-weight:600;font-size:17px');
+    const size = css(make('span'), 'font-size:14px;color:#bfd5ff;font-variant-numeric:tabular-nums');
+    size.setAttribute('role', 'status');
+    header.append('Crop screenshot', size);
+    const { w, h } = start;
+    const stage = css(make('div'), `position:relative;margin:auto;width:min(76vw,760px,${52 * w / h}vh);aspect-ratio:${w}/${h};touch-action:none;user-select:none;cursor:crosshair`);
+    const canvas = css(make('canvas'), 'display:block;width:100%;height:100%');
+    canvas.width = bitmap.width; canvas.height = bitmap.height;
+    canvas.getContext('2d').drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const clip = css(make('div'), 'position:absolute;inset:0;overflow:hidden;pointer-events:none');
+    const shade = css(make('div'), 'position:absolute;box-shadow:0 0 0 2000px #0009');
+    clip.append(shade);
+    const box = css(make('div'), 'position:absolute;outline:2px solid white;box-shadow:0 0 0 3px #2464e4;cursor:move');
+    box.tabIndex = 0;
+    box.setAttribute('aria-label', 'Selection. Arrows move, Shift and arrows resize.');
+    for (const edge of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
+      const left = edge.includes('w') ? 0 : edge.includes('e') ? 100 : 50;
+      const top = edge.includes('n') ? 0 : edge.includes('s') ? 100 : 50;
+      const handle = css(make('div'), `position:absolute;left:${left}%;top:${top}%;transform:translate(-50%,-50%);width:12px;height:12px;border-radius:3px;border:2px solid #fff;background:#2563eb;cursor:${edge}-resize`);
+      handle.dataset.edge = edge;
+      box.append(handle);
+    }
+    stage.append(canvas, clip, box);
+    const help = css(make('div'), 'margin:18px 0 14px;color:#d0d5de;font-size:13px');
+    help.textContent = 'Drag a handle or move the box. Arrows move, Shift + arrows resize. Enter saves, Esc cancels.';
+    const buttons = css(make('div'), 'display:flex;gap:10px;justify-content:flex-end');
+    const button = (label, color) => {
+      const b = css(make('button'), `border:0;border-radius:6px;background:${color};padding:8px 14px;font:600 14px "Segoe UI",sans-serif;color:white;cursor:pointer`);
+      b.textContent = label; buttons.append(b); return b;
+    };
+    const cancel = button('Cancel', '#424955'), save = button('Save screenshot', '#2563eb');
+    dialog.append(header, stage, help, buttons);
+    root.append(dialog);
+    document.documentElement.append(host);
+
+    let rect = { x: 0, y: 0, w, h }, drag;
+    const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+    const paint = () => {
+      for (const el of [box, shade]) Object.assign(el.style, {
+        left: rect.x / w * 100 + '%', top: rect.y / h * 100 + '%', width: rect.w / w * 100 + '%', height: rect.h / h * 100 + '%'
+      });
+      size.textContent = `${rect.w} × ${rect.h} px`;
+    };
+    const active = e => e.isTrusted && host.isConnected && host === toastHost && dialog.open;
+    const move = (r, dx, dy) => ({ ...r, x: clamp(r.x + dx, 0, w - r.w), y: clamp(r.y + dy, 0, h - r.h) });
+    stage.onpointerdown = e => {
+      if (!active(e) || e.button !== 0 || drag) return;
+      const edge = e.target.dataset.edge || (e.target === box ? 'move' : 'draw');
+      drag = { id: e.pointerId, edge, x: e.clientX, y: e.clientY, r: rect };
+      stage.setPointerCapture(e.pointerId);
+      e.preventDefault(); box.focus();
+    };
+    stage.onpointermove = e => {
+      if (!active(e) || drag?.id !== e.pointerId) return;
+      const { r, edge } = drag, bounds = stage.getBoundingClientRect();
+      const dx = Math.round((e.clientX - drag.x) * w / bounds.width), dy = Math.round((e.clientY - drag.y) * h / bounds.height);
+      if (edge === 'move') rect = move(r, dx, dy);
+      else if (edge === 'draw') {
+        const x = Math.round((drag.x - bounds.x) * w / bounds.width), y = Math.round((drag.y - bounds.y) * h / bounds.height);
+        const left = clamp(Math.min(x, x + dx), 0, w - 1), top = clamp(Math.min(y, y + dy), 0, h - 1);
+        rect = { x: left, y: top, w: clamp(Math.max(x, x + dx) - left, 1, w - left), h: clamp(Math.max(y, y + dy) - top, 1, h - top) };
+      } else {
+        const x = edge.includes('w') ? clamp(r.x + dx, 0, r.x + r.w - 1) : r.x;
+        const y = edge.includes('n') ? clamp(r.y + dy, 0, r.y + r.h - 1) : r.y;
+        rect = { x, y, w: edge.includes('e') ? clamp(r.w + dx, 1, w - x) : r.w + r.x - x,
+          h: edge.includes('s') ? clamp(r.h + dy, 1, h - y) : r.h + r.y - y };
+      }
+      paint();
+    };
+    stage.onlostpointercapture = stage.onpointercancel = stage.onpointerup = e => {
+      if (active(e) && drag?.id === e.pointerId) drag = null;
+    };
+
+    // Rotate the one-use token while the editor is open, including during a long drag.
+    let next = Promise.resolve(start.token), finished = false;
+    const send = op => next.then(token => token && chrome.runtime.sendMessage({ to: 'background', index: 0, token, op, rect })).catch(() => null);
+    const timer = setInterval(() => {
+      if (!host.isConnected || toastHost !== host) return clearInterval(timer);
+      next = send('refreshCrop').then(result => {
+        if (!result && !finished && toastHost === host) failed();
+        return result?.token;
+      });
+    }, 18000);
+    const finish = async keep => {
+      if (finished) return;
+      finished = true; clearInterval(timer);
+      dialog.close(); host.remove();
+      const saved = await send(keep ? 'saveCrop' : 'cancelCrop');
+      if (keep && !saved && toastHost === host) failed();
+    };
+    cancel.onclick = e => { if (active(e)) finish(false); };
+    save.onclick = e => { if (active(e)) finish(true); };
+    dialog.oncancel = e => { e.preventDefault(); if (active(e)) finish(false); };
+    dialog.onkeydown = e => {
+      if (!active(e) || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (!['Escape', 'Enter', 'ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === 'Escape' || e.key === 'Enter') return finish(e.key === 'Enter' && e.target !== cancel);
+      const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft');
+      const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp');
+      rect = e.shiftKey ? { ...rect, w: clamp(rect.w + dx, 1, w - rect.x), h: clamp(rect.h + dy, 1, h - rect.y) } : move(rect, dx, dy);
+      paint();
+    };
+    paint(); dialog.showModal(); box.focus();
+  }
+
   function toast({ tone, title, detail, note, thumb, actions = [], autoCopy }) {
     toastHost?.remove();
-    const css = (el, s) => { el.style.cssText = s; return el; };
-    const make = tag => document.createElementNS('http://www.w3.org/1999/xhtml', tag); // the page may be a bare SVG file
     const host = toastHost = css(make('div'), 'all:initial;position:fixed;inset:auto 20px 20px auto;margin:0;padding:0;border:0;background:none;z-index:2147483647');
     const edge = { good: '#3fb950', warn: '#e3a008', bad: '#f05252', busy: '#7aa2f7' }[tone];
     const card = css(make('div'), `display:flex;gap:12px;align-items:center;max-width:380px;padding:12px 14px;border-radius:10px;background:#1c1f24;color:#fff;font:14px/1.4 "Segoe UI",sans-serif;box-shadow:0 6px 24px #0006;border-left:5px solid ${edge}`);
     card.setAttribute('role', 'status');
     if (thumb) {
       const i = css(new Image(), 'width:56px;height:56px;object-fit:contain;background:#fff2;border-radius:6px;flex:none');
-      i.onerror = () => i.remove(); i.src = thumb; card.append(i);
+      i.draggable = false; i.onerror = () => i.remove(); i.src = thumb; card.append(i);
     }
     const text = make('div');
     const h = css(make('div'), 'font-weight:600'); h.textContent = title;
@@ -542,7 +664,7 @@
         b.style.cssText += ';margin:0;padding:5px 5px 6px;background:#303640;border:1px solid #647084;font-size:12px;outline-offset:2px';
         b.setAttribute('aria-label', `${a.copy ? 'Copy' : 'Save'} picture ${index + 1} of ${choices.length}, ${a.label} pixels`);
         const image = css(new Image(), 'display:block;width:min(98px,20vw);height:72px;object-fit:contain;border-radius:3px;margin-bottom:4px');
-        image.alt = '';
+        image.alt = ''; image.draggable = false;
         image.onerror = () => { b.disabled = true; b.textContent = 'Unavailable'; };
         image.src = a.preview;
         b.prepend(image);
@@ -550,6 +672,10 @@
       b.onclick = async e => {
         if (!e.isTrusted || !host.isConnected || toastHost !== host) return;
         if (a.copy) return copy(index);
+        if (a.crop) {
+          b.disabled = true;
+          return cropScreenshot({ to: 'background', index, token: a.token }, host);
+        }
         host.remove();
         chrome.runtime.sendMessage({ to: 'background', index, token: a.token }).catch(() => {});
       };

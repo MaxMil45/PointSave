@@ -250,6 +250,11 @@ async function suite(name, exe) {
     }
     if (!only) for (const c of ['webp', 'ad', 'adnested', 'fit', 'bg']) await check(`${c} at 150% zoom`, c, 1.5);
     if (!only) {
+      // Reset the 150% site zoom before tests that use screen pixels and pointer coordinates.
+      await sw.evaluate(async () => {
+        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        await chrome.tabs.setZoom(tab.id, 1);
+      });
       // Pressing twice quickly must save once.
       await page.goto(`${A}/page?c=png`, { waitUntil: 'networkidle0' });
       await page.mouse.move(5, 5); await page.mouse.move(120, 120, { steps: 3 }); await wait(700);
@@ -280,6 +285,16 @@ async function suite(name, exe) {
         };
         if (probe === 'synthetic' || probe === 'clipboard') button?.click();
         if (probe === 'focus') button?.focus();
+        if (probe === 'crop') {
+          const dialog = root?.querySelector('dialog'), c = dialog?.querySelector('canvas');
+          if (!c) return {};
+          dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+          dialog.querySelectorAll('button')[1].click();
+          const corner = dialog.querySelector('[data-edge=se]').getBoundingClientRect();
+          const bounds = c.getBoundingClientRect();
+          return { width: c.width, height: c.height, pixels: c.getContext('2d').getImageData(0, 1, 199, 150).data.reduce((sum, b) => (sum * 31 + b) >>> 0, 0), size: dialog.querySelector('[role=status]').textContent,
+            x: corner.x + corner.width / 2, y: corner.y + corner.height / 2, w: bounds.width, h: bounds.height };
+        }
         const r = button?.getBoundingClientRect();
         return { text: root?.textContent, labels: buttons.map(b => b.textContent), pictures: buttons.filter(b => b.querySelector('img')).map(b => b.getAttribute('aria-label')), written: globalThis.written, at: r && [r.x + r.width / 2, r.y + r.height / 2] };
       } }))[0].result;
@@ -299,6 +314,111 @@ async function suite(name, exe) {
       }
       return info;
     };
+    if (!only || only.includes('formats')) {
+      const format = format => sw.evaluate(format => chrome.storage.local.set({ format }), format);
+      await format('original');
+      const popup = await popupPage();
+      const selected = await popup.$eval('[name=format]:checked', el => el.value);
+      await popup.click('[value=jpg]');
+      await popup.waitForFunction(async () => (await chrome.storage.local.get('format')).format === 'jpg');
+      report('the existing original setting carries over and JPG can be selected', selected === 'original', selected);
+      if (process.env.POINTSAVE_SHOTS) await (await popup.$('body')).screenshot({ path: path.join(process.env.POINTSAVE_SHOTS, 'formats.png') });
+      await popup.close();
+      const save = async c => {
+        await show(page, `${A}/page?c=${c}`);
+        const r = await go();
+        return { ...r, bytes: r.path && fs.readFileSync(r.path) };
+      };
+      const jpg = await save('jpg'), anim = await save('gif');
+      report('matching JPG and animated GIF stay byte for byte', jpg.bytes?.equals(files['a.jpg']) && anim.bytes?.equals(files['anim.gif']), [jpg.path, anim.path]);
+      files['alpha.png'] = await page.evaluate(async data => {
+        const pic = new Image(); pic.src = 'data:image/png;base64,' + data;
+        await pic.decode();
+        const c = document.createElement('canvas'); c.width = 600; c.height = 400;
+        const g = c.getContext('2d'); g.drawImage(pic, 0, 0); g.clearRect(0, 0, 80, 80);
+        return c.toDataURL().split(',')[1];
+      }, files['a.png'].toString('base64')).then(b => Buffer.from(b, 'base64'));
+      pages.alpha = at('/alpha.png');
+      const flat = await save('alpha');
+      const pixel = flat.bytes && await page.evaluate(async data => {
+        const pic = new Image(); pic.src = 'data:image/jpeg;base64,' + data;
+        await pic.decode();
+        const g = document.createElement('canvas').getContext('2d'); g.drawImage(pic, 0, 0);
+        return [...g.getImageData(5, 5, 1, 1).data];
+      }, flat.bytes.toString('base64'));
+      report('JPG has the right signature and a white background', flat.path?.endsWith('.jpg') && flat.bytes.readUInt16BE() === 0xffd8 && pixel.every(v => v >= 250), [flat.path, pixel]);
+      await toastInfo('clipboard');
+      await go(true);
+      const copied = await toastInfo();
+      report('the copy shortcut still writes a PNG with JPG selected', copied.written === 'image/png,600,400', copied);
+      await format('webp');
+      const webp = await save('webp'), converted = await save('png');
+      report('WebP preserves existing bytes and converts PNG', webp.bytes?.equals(files['a.webp']) && converted.path?.endsWith('.webp') &&
+        converted.bytes.toString('ascii', 0, 4) === 'RIFF' && converted.bytes.toString('ascii', 8, 12) === 'WEBP', [webp.path, converted.path]);
+      files['wide-limit.png'] = await make(16384, 200, 'image/png', 7);
+      pages.limit = at('/wide-limit.png');
+      const limit = await save('limit'), msg = await toastInfo();
+      report('the WebP size limit keeps the original PNG and tells you why', limit.path?.endsWith('.png') &&
+        limit.bytes.equals(files['wide-limit.png']) && msg.text?.includes('Too large for WebP'), [limit.status, msg]);
+      await format('png');
+    }
+    if (!only || only.includes('cropShot')) {
+      const count = () => fs.readdirSync(dir).length, before = count();
+      const last = () => sw.evaluate(async () => (await chrome.downloads.search({ state: 'complete', orderBy: ['-endTime'], limit: 1 }))[0]?.filename);
+      const size = async () => {
+        const file = await last();
+        if (!file) return [];
+        const data = fs.readFileSync(file);
+        return [data.readUInt32BE(16), data.readUInt32BE(20)];
+      };
+      const open = async () => {
+        await show(page, `${A}/page?c=tainted`);
+        await go();
+        const offer = await toastInfo('synthetic', 1);
+        if (offer.labels[1] !== 'Crop') return {};
+        await page.mouse.click(...offer.at);
+        for (let i = 0; i < 30; i++) {
+          await wait(100);
+          const editor = await toastInfo('crop');
+          if (editor.width) return editor;
+        }
+        return {};
+      };
+      const first = await open();
+      const hidden = await page.evaluate(() => !document.querySelector('dialog') && !document.documentElement.lastElementChild.shadowRoot);
+      report('the closed editor starts at the picture bounds and ignores synthetic saves', first.width === 300 && first.height === 200 &&
+        first.size === '300 × 200 px' && hidden && count() === before, first);
+      await page.keyboard.press('Escape');
+      await wait(150);
+      report('Escape cancels the crop', !(await toastInfo('crop')).width && count() === before);
+      const editor = await open();
+      if (editor.width) {
+        await page.mouse.move(editor.x, editor.y); await page.mouse.down();
+        await page.mouse.move(editor.x - editor.w / 3, editor.y - editor.h / 4, { steps: 5 }); await page.mouse.up();
+        const dragged = await toastInfo('crop');
+        await page.keyboard.down('Shift'); await page.keyboard.press('ArrowLeft'); await page.keyboard.up('Shift');
+        await page.keyboard.press('ArrowDown');
+        const adjusted = await toastInfo('crop');
+        report('dragging a handle and resizing with Shift + arrows', dragged.size === '200 × 150 px' && adjusted.size === '199 × 150 px', { dragged, adjusted });
+        if (process.env.POINTSAVE_SHOTS) await page.screenshot({ path: path.join(process.env.POINTSAVE_SHOTS, 'crop.png') });
+        await page.keyboard.press('Enter');
+        const saved = await waitForToast('Screenshot saved');
+        const pixels = count() === before + 1 && await page.evaluate(async data => {
+          const img = new Image(); img.src = 'data:image/png;base64,' + data;
+          await img.decode();
+          const g = document.createElement('canvas').getContext('2d');
+          g.drawImage(img, 0, 0);
+          return g.getImageData(0, 0, 199, 150).data.reduce((sum, b) => (sum * 31 + b) >>> 0, 0);
+        }, fs.readFileSync(await last()).toString('base64'));
+        report('Enter saves exactly the pixels moved into the box', pixels === editor.pixels && (await size()).join() === '199,150', saved);
+      }
+      await show(page, `${A}/page?c=tainted`);
+      await go();
+      const direct = await toastInfo();
+      if (direct.at) await page.mouse.click(...direct.at);
+      const done = await waitForToast('Screenshot saved');
+      report('Save screenshot still takes one click', count() === before + 2 && (await size()).join() === '300,200', done);
+    }
     if (!only || only.includes('copyCommand')) {
       const records = () => sw.evaluate(async () => (await chrome.downloads.search({})).length);
       const count = await records(), n = fs.readdirSync(dir).length;
@@ -422,7 +542,7 @@ async function suite(name, exe) {
       rotate = 0;
       await show(page, `${A}/page?c=rotating`);
       const single = await go(), prompt = await toastInfo();
-      report('one unconfirmed file keeps the single preview and screenshot option', single.status === 'unsure' && !prompt.pictures.length && prompt.labels.join() === 'Save this one,Save screenshot', prompt);
+      report('one unconfirmed file keeps the single preview and screenshot option', single.status === 'unsure' && !prompt.pictures.length && prompt.labels.join() === 'Save this one,Save screenshot,Crop', prompt);
     }
     if (!only || only.includes('twotabs')) {
       // Two tabs on different sites, saving pictures from the same third site at once.
