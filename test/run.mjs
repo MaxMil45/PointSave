@@ -183,11 +183,11 @@ async function suite(name, exe) {
     const target = await browser.waitForTarget(t => t.type() === 'service_worker' && t.url().endsWith('background.js'), { timeout: 15000 });
     const sw = await target.worker();
     await agree(browser);
-    const go = () => sw.evaluate(async () => {
+    const go = (copying = false) => sw.evaluate(async copying => {
       const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      const r = await saveFromTab(t);
+      const r = await saveFromTab(t, false, copying);
       return { status: r.status, path: r.path, w: r.file?.w, h: r.file?.h, shot: !!r.screenshot, error: r.error, report: r.report };
-    });
+    }, copying);
     const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 
     const check = async (label, c, zoom = 1) => {
@@ -271,6 +271,7 @@ async function suite(name, exe) {
       return (await chrome.scripting.executeScript({ target: { tabId: t.id }, args: [probe, index], func: (probe, index) => {
         const root = [...document.documentElement.children].map(e => e instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(e)).find(r => r?.querySelector('[role=status]'));
         const buttons = [...root?.querySelectorAll('button') || []], button = buttons[index];
+        if (probe === 'reject') navigator.clipboard.write = async () => { throw new DOMException('Needs a click', 'NotAllowedError'); };
         if (probe === 'clipboard') navigator.clipboard.write = async ([item]) => {
           globalThis.written = 'writing';
           const blob = await item.getType('image/png'), pic = await createImageBitmap(blob);
@@ -289,6 +290,61 @@ async function suite(name, exe) {
       await popup.waitForFunction(() => document.querySelector('#recent li') || document.querySelector('#recentStatus').textContent, { timeout: 4000 });
       return popup;
     };
+    const waitForToast = async prefix => {
+      let info;
+      for (let i = 0; i < 40; i++) {
+        await wait(100);
+        info = await toastInfo();
+        if (info.text?.startsWith(prefix)) break;
+      }
+      return info;
+    };
+    if (!only || only.includes('copyCommand')) {
+      const records = () => sw.evaluate(async () => (await chrome.downloads.search({})).length);
+      const count = await records(), n = fs.readdirSync(dir).length;
+      const popup = await popupPage();
+      const keys = await popup.evaluate(() => [...document.querySelectorAll('kbd')].map(k => k.textContent));
+      const shortcuts = await sw.evaluate(async () => {
+        const commands = await chrome.commands.getAll();
+        return ['save-image', 'copy-image'].map(name => commands.find(c => c.name === name)?.shortcut ?? null);
+      });
+      report('the popup shows both shortcut assignments', shortcuts.every(s => s !== null) &&
+        keys.join() === shortcuts.map(s => s || 'no shortcut set').join(), { keys, shortcuts });
+      await popup.close();
+      await show(page, `${A}/page?c=webp`);
+      await toastInfo('clipboard');
+      const copied = await go(true), done = await toastInfo('synthetic');
+      report('Copy puts a PNG on the clipboard without saving', copied.status === 'ok' && done.written === 'image/png,600,400' &&
+        done.text?.startsWith('Copied') && done.labels.join() === 'Save' && count === await records() && n === fs.readdirSync(dir).length, done);
+      if (process.env.POINTSAVE_SHOTS) await page.screenshot({ path: path.join(process.env.POINTSAVE_SHOTS, 'copied.png') });
+      if (done.at) await page.mouse.click(...done.at);
+      const saved = await waitForToast('Saved');
+      report('Save after Copy is a separate action', saved.text?.startsWith('Saved') && count + 1 === await records(), saved);
+      await show(page, `${A}/page?c=blurry`);
+      await toastInfo('clipboard');
+      await go(true);
+      const low = await toastInfo('synthetic');
+      report('a small picture waits for Copy anyway', !low.written && low.labels[0] === 'Copy anyway', low);
+      if (low.at) await page.mouse.click(...low.at);
+      const small = await waitForToast('Copied');
+      report('Copy anyway uses the small picture', small.written === 'image/png,60,40', small);
+      pages.copyChoices = at('/a.png', 'style="filter:brightness(0)" data-zoom="/b.png"');
+      await show(page, `${A}/page?c=copyChoices`);
+      await toastInfo('clipboard');
+      await go(true);
+      const choices = await toastInfo('synthetic', 1);
+      report('unconfirmed pictures wait for a choice', !choices.written && choices.pictures[1]?.startsWith('Copy picture 2'), choices);
+      if (choices.at) await page.mouse.click(...choices.at);
+      const chosen = await waitForToast('Copied');
+      report('only the chosen picture is copied', chosen.written === 'image/png,1200,800' && count + 1 === await records(), chosen);
+      await show(page, `${A}/page?c=png`);
+      await toastInfo('reject');
+      await go(true);
+      const retry = await toastInfo('clipboard');
+      if (retry.at) await page.mouse.click(...retry.at);
+      const result = await waitForToast('Copied');
+      report('one click retries a blocked shortcut write', retry.text?.startsWith('Press Copy') && result.written === 'image/png,600,400' && count + 1 === await records(), { retry, result });
+    }
     if (!only || only.includes('copy')) {
       await show(page, `${A}/page?c=gif`);
       const saved = await go(), before = await toastInfo('clipboard', 1);

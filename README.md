@@ -11,6 +11,8 @@ Saving a picture from a website often gets you a WebP, a tiny thumbnail, a web p
 
 Put the mouse on it and press **Alt+S**, or right-click and choose **Save image as PNG**. It goes straight to `Downloads\Saved Images`. Press **Copy** on the message to paste a PNG into a chat or document, or **Undo** to delete the save. **Copy still** takes one frame of an animation.
 
+Press **Alt+C** to copy a PNG without saving a file. If the browser needs a click, press **Copy** on the message. Choose **Save** afterwards to keep a file too. The same checks, warnings and picture chooser apply.
+
 ![A picture saved at its full 2400 × 1600 size with one key press](docs/saved.png)
 
 ## What it does
@@ -32,7 +34,7 @@ Put the mouse on it and press **Alt+S**, or right-click and choose **Save image 
 3. Click **Load unpacked** and choose the unzipped `PointSave` folder.
 4. PointSave opens a page saying what it reads and stores. Choose **Agree and turn on**. It does nothing on any page until you do.
 
-Click the PointSave icon for **Recent saves**. Choose **Show in folder** to find a file. You can also change the shortcut, keep the site's original file type, manage repeat alerts or turn PointSave off.
+Click the PointSave icon for **Recent saves**. Choose **Show in folder** to find a file. You can also change either shortcut, keep the site's original file type, manage repeat alerts or turn PointSave off.
 
 Turn on **A folder per website** to save in a folder named after the top page’s hostname, such as `Saved Images\example.com\`. This leaves the site name in the file path and the browser’s download record. It’s off by default. Pages without a hostname and incognito saves always use the plain folder.
 
@@ -47,7 +49,7 @@ To tell you when you save the same picture twice, PointSave keeps a small visual
 
 Recent saves shows up to three files from the browser’s download records. Only new PointSave saves from normal windows are eligible. There’s no separate list to clear. **Forget these** clears repeat alerts, leaving download records alone.
 
-PointSave writes to the clipboard only when you press Copy. It never reads the clipboard. Copy needs a focused, secure page that allows clipboard access. For very large pictures, use the saved file instead.
+PointSave writes to the clipboard only when you ask it to copy. Copy alone creates no download record or repeat alert. It never reads the clipboard. Copy needs a focused, secure page that allows clipboard access. For very large pictures, use the saved file instead.
 
 It needs access to all sites because a picture can be on any of them.
 

@@ -45,18 +45,18 @@ Saving from a website can get you a WebP file, a tiny thumbnail, a web page, or 
 WHAT IT DOES
 • Gives you a real PNG. Still WebP, AVIF and JPG pictures are converted at full size. PNG files are normally kept exactly as they are. Animations it recognises keep their own format.
 • Looks for bigger copies: ones the page lists, and likely addresses for others.
-• Compares the file with what is on your screen. If it cannot confirm a match, it asks you to choose from up to three previews before saving.
+• Compares the file with what is on your screen. If it cannot confirm a match, it asks you to choose from up to three previews before saving or copying.
 • Reaches awkward places: backgrounds, under invisible layers, ads inside frames, tilted images, and single icons, which it cuts out of a sheet.
 • Warns you when it can tell that the only copy is low quality or stretched.
 • Tells you if you already saved a picture before, even in another size or file format, without stopping the save.
-• Lets you copy a saved picture to paste elsewhere. Copy needs a secure page that allows it and may be unavailable for very large pictures.
+• Press Alt+C to copy without saving, then Save if you want a file too. Press Copy if prompted or after saving. Copy needs a focused, secure page that allows it and may be unavailable for very large pictures.
 • Shows recent saves in the popup with a Show in folder button.
 • Never clicks on the page.
 
 You can also choose to keep the site's original file type.
 
 GOOD TO KNOW
-• You need a mouse or trackpad, and a keyboard for the shortcut. You can change the keys.
+• You need a mouse or trackpad, and a keyboard for shortcuts. You can change the keys.
 • Protected videos and graphics cannot be saved as files. Where it can, PointSave offers a screenshot instead, and labels it as one.
 • It does not work on the browser's own pages or on extension stores.
 • If your browser is set to ask where to save every file, it will still ask.
@@ -65,9 +65,9 @@ GOOD TO KNOW
 YOUR DATA
 PointSave has no account, ads, analytics or server of its own. The developer receives nothing.
 • It does nothing on any page until you have read what it handles and agreed. You can turn it off again from its icon.
-• While it is on, it notes on each page where your mouse is and when it last moved, so the shortcut knows what you mean. This is kept in memory only.
-• When you save, it takes a snapshot of the visible tab to check the file. The snapshot stays on your computer.
-• Only when you press Copy, it puts a PNG on your clipboard (a still for animations). It never reads the clipboard.
+• While it is on, it notes on each page where your mouse is and when it last moved, so each shortcut knows what you mean. This is kept in memory only.
+• When you ask to save or copy, it takes a snapshot of the visible tab to check the file. The snapshot stays on your computer.
+• Only when you ask to copy, it puts a PNG on your clipboard (a still for animations). It never reads the clipboard.
 • Recent saves shows up to three available files by name and time from the browser’s download records. Only new saves in normal windows are eligible. No extra list is kept.
 • It names the file from its description or the page title. Optional website folders put the top page’s hostname in the folder name and download record. This is off by default. Incognito saves and pages without a hostname always use the plain folder.
 • It downloads the file, and any bigger copies it tries, from the sites that host them. Those requests may include your cookies for those sites. They normally name only the website you were saving from. If a picture has to be fetched again from inside the page, that site's own rules apply, and the request can include the full page address.
@@ -80,7 +80,7 @@ Open source under the MIT licence:
 https://github.com/MaxMil45/PointSave
 ```
 
-4,018 characters.
+4,112 characters.
 
 | Store | Limit for this field | Source |
 |---|---|---|
@@ -92,10 +92,10 @@ Both stores ban keyword stuffing and unattributed testimonials ([Chrome policy: 
 ## Single-purpose statement (both stores)
 
 ```text
-PointSave has one purpose: to save the picture the user points at to their computer as an image file (PNG by default), when the user presses its keyboard shortcut or chooses its right-click menu item.
+PointSave has one purpose: to get the picture the user points at, as a local image file (PNG by default) or a PNG on the clipboard, only when asked.
 ```
 
-200 characters.
+148 characters.
 
 Rules: [Chrome: privacy fields](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy) and [Edge: publish an extension](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension), checked 23 December 2026. The dashboard pictures on both pages show a limit of 1,000 characters.
 
@@ -143,7 +143,7 @@ The Chrome listing page describes no search terms field ([Chrome: listing inform
 For Chrome's "Test instructions" tab and Edge's "Notes for certification". Both are optional.
 
 ```text
-No login is needed. On install a page opens that says what is handled. Choose "Agree and turn on": nothing runs on any page before that. Open a web page with pictures. Put the mouse on one and press Alt+S, or right-click it and choose "Save image as PNG". The file is saved to Downloads/Saved Images and a message appears at the bottom right. The toolbar popup sets the file type and can turn the extension off. If the shortcut does nothing, another extension may own Alt+S: set it on the browser's extension shortcuts page. Browser pages and extension stores are off limits to extensions.
+No login is needed. On install a page opens that says what is handled. Choose "Agree and turn on": nothing runs on any page before that. Open a web page with pictures. Put the mouse on one and press Alt+S, or right-click it and choose "Save image as PNG". The file is saved to Downloads/Saved Images and a message appears at the bottom right. Try Alt+C to copy without saving. Press Copy if prompted. The toolbar popup sets the file type and can turn the extension off. If the shortcut does nothing, another extension may own Alt+S: set it on the browser's extension shortcuts page. Browser pages and extension stores are off limits to extensions.
 ```
 
-589 characters.
+647 characters.

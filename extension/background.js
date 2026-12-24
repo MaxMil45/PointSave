@@ -7,7 +7,9 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   chrome.contextMenus.create({ id: 'save', title: 'Save image as PNG', contexts: ['page', 'frame', 'link', 'image', 'video', 'audio', 'selection', 'editable'] }, () => void chrome.runtime.lastError);
   await onInstalled(reason);
 });
-chrome.commands.onCommand.addListener((name, tab) => { if (name === 'save-image' && tab) saveFromTab(tab); });
+chrome.commands.onCommand.addListener((name, tab) => {
+  if (tab && (name === 'save-image' || name === 'copy-image')) saveFromTab(tab, false, name === 'copy-image');
+});
 chrome.contextMenus.onClicked.addListener((_info, tab) => { if (tab) saveFromTab(tab, true); });
 // Only the top frame can use the actions on its current message. Never accept a file or URL from a tab.
 const offers = new Map();
@@ -17,12 +19,18 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (!actions || !Number.isInteger(m.index) || typeof m.token !== 'string') return;
   const action = actions[m.index];
   if (!action || action.token !== m.token) return;
-  handleAction(tab, actions, action).then(reply, () => reply(null));
+  handleAction(tab, actions, action, m.copied).then(reply, () => reply(null));
   return true;
 });
 
-async function handleAction(tab, actions, action) {
+async function handleAction(tab, actions, action, copied) {
   if (!await agreed() || actions !== offers.get(tab.id)) return null;
+  if (action.standalone && copied === true) {
+    const file = action.copy;
+    return toast(tab.id, { tone: 'good', title: 'Copied', thumb: file.thumb,
+      detail: `${file.animated ? 'Still PNG' : 'PNG'} · ${file.w} × ${file.h}. No file saved.`,
+      actions: [{ label: file.screenshot ? 'Save screenshot' : 'Save', file, folder: action.folder }] });
+  }
   if (action.copy) return offscreen({ op: 'copy', file: action.copy });
   offers.delete(tab.id);
   if (action.undo) await undo(tab.id, action.undo, tab.incognito);
@@ -34,14 +42,18 @@ const call = async (tabId, frameId, method, ...args) => (await chrome.scripting.
   target: { tabId, frameIds: [frameId] }, args: [method, args],
   func: (method, args) => globalThis.__imageSaver?.[method](...args)
 }))[0]?.result;
-function toast(tabId, data) {
+function toast(tabId, data, documentId) {
   offers.delete(tabId);
   if (data.actions?.length) {
     const actions = data.actions.map(a => ({ ...a, token: crypto.randomUUID() }));
     offers.set(tabId, actions);
     setTimeout(() => { if (offers.get(tabId) === actions) offers.delete(tabId); }, 20000);
-    data = { ...data, actions: actions.map(({ label, token, copy, undo, preview }) => ({ label, token, copy: !!copy, undo: !!undo, preview })) };
+    data = { ...data, actions: actions.map(({ label, token, copy, undo, preview, standalone }) => ({ label, token, copy: !!copy, undo: !!undo, preview, standalone })) };
   }
+  // Don't send an automatic clipboard write into a different page after navigation.
+  if (documentId) return chrome.scripting.executeScript({
+    target: { tabId, documentIds: [documentId] }, args: [data], func: data => globalThis.__imageSaver?.toast(data)
+  }).catch(() => {});
   return call(tabId, 0, 'toast', data).catch(() => {});
 }
 
@@ -92,19 +104,19 @@ async function withReferrer(page, urls, work) {
 
 // Holding or double-tapping the shortcut must not save the same picture twice.
 const busy = new Set();
-async function saveFromTab(tab, useMenu = false) {
+async function saveFromTab(tab, useMenu = false, copying = false) {
   if (busy.has(tab.id)) return { status: 'busy' };
   busy.add(tab.id);
   try {
     if (!await agreed()) { await openWelcome(); return { status: 'off' }; }
     chrome.action.setBadgeText({ text: '', tabId: tab.id }).catch(() => {});
     chrome.action.setTitle({ title: 'PointSave', tabId: tab.id }).catch(() => {});
-    return await run(tab, useMenu);
+    return await run(tab, useMenu, copying);
   } catch (e) {
     console.warn('PointSave:', e);
     chrome.action.setBadgeText({ text: '!', tabId: tab.id }).catch(() => {});
     chrome.action.setTitle({ title: "PointSave can't work on this page", tabId: tab.id }).catch(() => {});
-    await toast(tab.id, { tone: 'bad', title: "Couldn't save that image", detail: 'Something went wrong on this page. Nothing was saved.' });
+    await toast(tab.id, { tone: 'bad', title: copying ? "Couldn't copy that image" : "Couldn't save that image", detail: 'Something went wrong on this page. Nothing was saved.' });
     return { status: 'error', error: String(e) };
   } finally { busy.delete(tab.id); }
 }
@@ -151,14 +163,14 @@ function siteFolder(page) {
   } catch { return ''; }
 }
 
-async function run(tab, useMenu) {
+async function run(tab, useMenu, copying) {
   const tabId = tab.id;
   offers.delete(tabId);
   await call(tabId, 0, 'hideToast');
   const frames = (await chrome.scripting.executeScript({
     target: { tabId, allFrames: true }, args: [useMenu], func: m => globalThis.__imageSaver?.pointer(m)
   })).filter(f => f.result);
-  const top = frames.find(f => f.frameId === 0)?.result;
+  const main = frames.find(f => f.frameId === 0), top = main?.result;
   // The frame that saw the mouse most recently is the one being pointed at.
   // A fast mouse can leave its mark in two frames at the same moment. Then go by which one it left.
   const seen = frames.filter(f => f.result.p), newest = Math.max(...seen.map(f => f.result.p.t));
@@ -260,19 +272,26 @@ async function run(tab, useMenu) {
   } finally { clearTimeout(slow); }
 
   const size = r.file && `${r.file.w} × ${r.file.h}`;
-  const shotAction = r.screenshot ? [{ label: 'Save screenshot', file: r.screenshot, folder }] : [];
-  if (r.status === 'ok') return { ...r, ...await store(tabId, r.file, tab.incognito, folder) };
-  if (r.status === 'low') await toast(tabId, { tone: 'warn', title: 'Low quality. Save anyway?', thumb: r.file.thumb,
+  const verb = copying ? 'Copy' : 'Save';
+  const offer = (file, label) => copying ? { label, copy: file, standalone: true, folder } : { label, file, folder };
+  const shotAction = r.screenshot ? [offer(r.screenshot, `${verb} screenshot`)] : [];
+  if (r.status === 'ok') {
+    if (!copying) return { ...r, ...await store(tabId, r.file, tab.incognito, folder) };
+    if (!main) return { status: 'none' };
+    await toast(tabId, { tone: 'busy', title: 'Copying…', detail: size, thumb: r.file.thumb, autoCopy: true,
+      actions: [offer(r.file, 'Copy'), { label: 'Save', file: r.file, folder }] }, main.documentId);
+  } else if (r.status === 'low') await toast(tabId, { tone: 'warn', title: `Low quality. ${verb} anyway?`, thumb: r.file.thumb,
     detail: r.soft ? `It's ${size}, but looks like a smaller picture that was stretched. No sharper version was found.`
-      : `Only ${size}, stretched to fill a bigger space. No bigger version was found.`, actions: [{ label: 'Save anyway', file: r.file, folder }] });
+      : `Only ${size}, stretched to fill a bigger space. No bigger version was found.`, actions: [offer(r.file, `${verb} anyway`)] });
   else if (r.status === 'unsure' && choices.length > 1) {
-    const pictures = choices.map(file => ({ label: `${file.w} × ${file.h}`, preview: file.thumb, file, folder }));
-    await toast(tabId, { tone: 'warn', title: 'Which picture did you mean?', detail: 'Nothing saved yet. Choose a picture to save it.',
+    const pictures = choices.map(file => ({ ...offer(file, `${file.w} × ${file.h}`), preview: file.thumb }));
+    await toast(tabId, { tone: 'warn', title: 'Which picture did you mean?',
+      detail: copying ? 'Nothing copied yet. Choose a picture to copy it.' : 'Nothing saved yet. Choose a picture to save it.',
       actions: [...pictures, ...shotAction] });
-  } else if (r.status === 'unsure') await toast(tabId, { tone: 'warn', title: "Couldn't confirm. Not saved", thumb: r.file.thumb,
-    detail: `This may not be the picture you pointed at (${size}).`, actions: [{ label: 'Save this one', file: r.file, folder }, ...shotAction] });
+  } else if (r.status === 'unsure') await toast(tabId, { tone: 'warn', title: copying ? "Couldn't confirm. Not copied" : "Couldn't confirm. Not saved", thumb: r.file.thumb,
+    detail: `This may not be the picture you pointed at (${size}).`, actions: [offer(r.file, `${verb} this one`), ...shotAction] });
   else await toast(tabId, { tone: 'bad', title: hit.kind === 'video' ? "That's a protected video" : "The site won't give up this image",
-    detail: r.screenshot ? 'Nothing was saved. You can save a screenshot of it instead.' : 'Nothing was saved.', actions: shotAction });
+    detail: (copying ? 'Nothing was copied.' : 'Nothing was saved.') + (r.screenshot ? ` You can ${verb.toLowerCase()} a screenshot of it instead.` : ''), actions: shotAction });
   return r;
 }
 
