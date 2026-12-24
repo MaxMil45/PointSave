@@ -1,9 +1,12 @@
 (async () => {
-  const { format, duplicates } = await chrome.storage.local.get({ format: 'png', duplicates: true });
+  const { format, duplicates, folders } = await chrome.storage.local.get({ format: 'png', duplicates: true, folders: false });
   for (const r of document.querySelectorAll('[name=format]')) {
     r.checked = r.value === format;
     r.onchange = () => chrome.storage.local.set({ format: r.value });
   }
+  const sites = document.getElementById('folders');
+  sites.checked = folders === true;
+  sites.onchange = () => chrome.storage.local.set({ folders: sites.checked });
   const dup = document.getElementById('duplicates');
   dup.checked = !!duplicates;
   dup.onchange = () => chrome.storage.local.set({ duplicates: dup.checked });
@@ -76,6 +79,7 @@
   };
   chrome.storage.onChanged.addListener(changes => {
     if (changes.agreed) show();
+    if (changes.folders) sites.checked = changes.folders.newValue === true;
     if (changes.duplicates) dup.checked = changes.duplicates.newValue !== false;
   });
   await show();

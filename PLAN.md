@@ -6,10 +6,10 @@
 |---|---|
 | Saved file is HTML | Every file must decode as an image before it is saved; web pages are rejected |
 | Get WebP/AVIF/JPG, want PNG | Converts to PNG at full size. PNGs are kept byte for byte. Animations keep their format |
-| Bombarded by dialogs, pop-ups, ad pages | Never clicks the page, no Save As, one folder: Downloads/Saved Images |
+| Bombarded by dialogs, pop-ups, ad pages | Never clicks the page, no Save As, Downloads/Saved Images with optional website subfolders |
 | Right-click misses the image (overlay, background, ad frame) | Looks through everything under the pointer, in every frame, and tries each picture until one matches the screen |
 | Tiny or blurry copy | Tries larger versions the page lists, and likely addresses for bigger ones. Warns if the file is smaller than its space on screen, or is a small picture that was stretched |
-| Wrong image (rotating ads, or the banner behind a logo) | Compares the file with a snapshot of the screen; asks if they differ. A picture further down only counts if it is what shows at the mouse |
+| Wrong image (rotating ads, or the banner behind a logo) | Compares the file with a snapshot of the screen; offers up to three previews if they differ. A picture further down only counts if it is what shows at the mouse |
 | Turned, moving or partly covered picture | Turns the snapshot back, follows the movement, or checks only the parts that show |
 | Icon on a sheet of many | Cuts out just that icon |
 | Site refuses (hotlink protection) | Sends the page as referrer, then retries from inside the page |

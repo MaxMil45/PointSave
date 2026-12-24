@@ -502,10 +502,36 @@
       n.textContent = note;
       text.append(n);
     }
+    const choices = actions.filter(a => a.preview);
+    const gallery = css(make('div'), 'display:flex;gap:8px;margin-top:10px');
+    if (choices.length) {
+      gallery.setAttribute('role', 'group');
+      gallery.setAttribute('aria-label', title);
+      text.append(gallery);
+      card.tabIndex = -1;
+      card.onkeydown = e => {
+        if (!e.isTrusted) return;
+        if (e.key === 'Escape') { host.remove(); return; }
+        if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+        e.preventDefault();
+        const buttons = [...gallery.querySelectorAll('button:enabled')];
+        const i = buttons.indexOf(e.target), step = e.key === 'ArrowLeft' ? -1 : 1;
+        buttons[i < 0 ? 0 : (i + buttons.length + step) % buttons.length]?.focus();
+      };
+    }
     let copying = false, leaveAfter = Date.now() + 4000;
     for (const [index, a] of actions.entries()) {
       const b = css(make('button'), 'margin:8px 8px 0 0;padding:5px 10px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:600 13px "Segoe UI",sans-serif;cursor:pointer');
       b.textContent = a.label;
+      if (a.preview) {
+        b.style.cssText += ';margin:0;padding:5px 5px 6px;background:#303640;border:1px solid #647084;font-size:12px;outline-offset:2px';
+        b.setAttribute('aria-label', `Save picture ${index + 1} of ${choices.length}, ${a.label} pixels`);
+        const image = css(new Image(), 'display:block;width:min(98px,20vw);height:72px;object-fit:contain;border-radius:3px;margin-bottom:4px');
+        image.alt = '';
+        image.onerror = () => { b.disabled = true; b.textContent = 'Unavailable'; };
+        image.src = a.preview;
+        b.prepend(image);
+      }
       b.onclick = async e => {
         if (!e.isTrusted || !host.isConnected || toastHost !== host) return;
         const request = { to: 'background', index, token: a.token };
@@ -522,7 +548,7 @@
         leaveAfter = Date.now() + 4000;
         copying = false;
       };
-      text.append(b);
+      (a.preview ? gallery : text).append(b);
     }
     card.append(text);
     host.attachShadow({ mode: 'closed' }).append(card);
@@ -536,6 +562,8 @@
       host.remove = () => holder.remove(); // left behind, it would cover the picture next time
     } else root.append(host);
     try { host.popover = 'manual'; host.showPopover(); css(host, host.style.cssText + ';display:block'); } catch { /* still visible through z-index */ }
+    // Tab or the arrow keys reach the pictures. Don't focus a save button automatically.
+    if (choices.length) card.focus({ preventScroll: true });
     // The next message replaces "Getting the image", so that one stays as long as a slow site may take.
     setTimeout(() => host.remove(), actions.length ? 15000 : tone === 'busy' ? 40000 : 4000);
   }

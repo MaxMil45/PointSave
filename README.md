@@ -17,7 +17,7 @@ Put the mouse on it and press **Alt+S**, or right-click and choose **Save image 
 
 - **Saves a PNG.** WebP, AVIF and JPG are converted at full size. PNGs are kept exactly as they are, and animations stay animated.
 - **Looks for the biggest version.** It tries the larger copies a page lists, and likely addresses for others.
-- **Checks before it saves.** The file is compared with what is on your screen. If they don't match, it asks.
+- **Checks before it saves.** The file is compared with what is on your screen. If it can't confirm a match, it asks. When there are several possibilities, pick from up to three previews with a click or use the arrow keys and Enter. Escape dismisses the chooser.
 - **Reaches awkward pictures.** Backgrounds, pictures under invisible layers, ads inside frames, tilted pictures, and single icons from a sheet.
 - **Never clicks the page.** No ads opened, and no Save As box from PointSave.
 - **Tells you when it can't.** Blurry copies get a warning, and videos get a screenshot labelled as one.
@@ -34,6 +34,8 @@ Put the mouse on it and press **Alt+S**, or right-click and choose **Save image 
 
 Click the PointSave icon for **Recent saves**. Choose **Show in folder** to find a file. You can also change the shortcut, keep the site's original file type, manage repeat alerts or turn PointSave off.
 
+Turn on **A folder per website** to save in a folder named after the top page’s hostname, such as `Saved Images\example.com\`. This leaves the site name in the file path and the browser’s download record. It’s off by default. Pages without a hostname and incognito saves always use the plain folder.
+
 > [!TIP]
 > Still asked where to save every time? That is a browser setting. The PointSave popup has a button that takes you to it.
 
@@ -41,7 +43,7 @@ Click the PointSave icon for **Recent saves**. Choose **Show in folder** to find
 
 PointSave does nothing on any page until you agree, and you can turn it off again from its icon. It has no server, account or tracking. It only saves when you ask it to. The snapshot it uses for checking stays on your computer, and it only contacts the websites that host the pictures.
 
-To tell you when you save the same picture twice, PointSave keeps a small visual fingerprint, file name, date and download number in local browser storage (`chrome.storage.local`, never synced) for up to 500 saves from normal windows. It does not store page addresses, and nothing from incognito windows is stored or shown. You can turn this off or press **Forget these** in the PointSave popup.
+To tell you when you save the same picture twice, PointSave keeps a small visual fingerprint, file name, date and download number in local browser storage (`chrome.storage.local`, never synced) for up to 500 saves from normal windows. This list contains no page addresses or incognito saves. You can turn this off or press **Forget these** in the PointSave popup.
 
 Recent saves shows up to three files from the browser’s download records. Only new PointSave saves from normal windows are eligible. There’s no separate list to clear. **Forget these** clears repeat alerts, leaving download records alone.
 

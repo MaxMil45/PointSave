@@ -45,7 +45,7 @@ Saving from a website can get you a WebP file, a tiny thumbnail, a web page, or 
 WHAT IT DOES
 • Gives you a real PNG. Still WebP, AVIF and JPG pictures are converted at full size. PNG files are normally kept exactly as they are. Animations it recognises keep their own format.
 • Looks for bigger copies: ones the page lists, and likely addresses for others.
-• Compares the file with what is on your screen. If it cannot confirm a match, it does not save without asking.
+• Compares the file with what is on your screen. If it cannot confirm a match, it asks you to choose from up to three previews before saving.
 • Reaches awkward places: backgrounds, under invisible layers, ads inside frames, tilted images, and single icons, which it cuts out of a sheet.
 • Warns you when it can tell that the only copy is low quality or stretched.
 • Tells you if you already saved a picture before, even in another size or file format, without stopping the save.
@@ -69,9 +69,9 @@ PointSave has no account, ads, analytics or server of its own. The developer rec
 • When you save, it takes a snapshot of the visible tab to check the file. The snapshot stays on your computer.
 • Only when you press Copy, it puts a PNG on your clipboard (a still for animations). It never reads the clipboard.
 • Recent saves shows up to three available files by name and time from the browser’s download records. Only new saves in normal windows are eligible. No extra list is kept.
-• It names the file from its description or the page title.
+• It names the file from its description or the page title. Optional website folders put the top page’s hostname in the folder name and download record. This is off by default. Incognito saves and pages without a hostname always use the plain folder.
 • It downloads the file, and any bigger copies it tries, from the sites that host them. Those requests may include your cookies for those sites. They normally name only the website you were saving from. If a picture has to be fetched again from inside the page, that site's own rules apply, and the request can include the full page address.
-• It stores your settings (whether you agreed, that it has asked you, your choice of file type, and whether to check for repeats) in local browser storage, never synced. When repeat checking is on, it also keeps a small visual fingerprint, file name, date and download number locally for up to 500 saves in normal windows, so it can tell if you already saved a picture. It never stores page addresses and stores or shows nothing from incognito windows. You can turn this off or clear it with "Forget these" in the popup.
+• It stores your settings (whether you agreed, that it has asked you, your file type and folder settings, and whether to check for repeats) in local browser storage, never synced. When repeat checking is on, it also keeps a small visual fingerprint, file name, date and download number locally for up to 500 saves in normal windows, so it can tell if you already saved a picture. This list contains no page addresses or incognito saves. You can turn this off or clear it with "Forget these" in the popup.
 
 WHY IT ASKS FOR ACCESS TO ALL SITES
 A picture can be on any site, and is often stored on another one. This access lets PointSave find it, fetch it and check it. It only saves when you ask.
@@ -80,7 +80,7 @@ Open source under the MIT licence:
 https://github.com/MaxMil45/PointSave
 ```
 
-3,813 characters.
+4,018 characters.
 
 | Store | Limit for this field | Source |
 |---|---|---|

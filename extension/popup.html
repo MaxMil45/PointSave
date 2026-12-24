@@ -9,7 +9,9 @@ ul{margin:0;padding:0;list-style:none}li{display:flex;align-items:center;gap:10p
 li div{flex:1;min-width:0}li b,li time{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 li b{font-weight:600}li button{margin:0;padding:5px 8px;border:1px solid #8887;background:transparent;color:inherit;border-radius:5px;font-size:13px}
 li button:hover{background:#8882}button:focus-visible{outline:2px solid #5085ff;outline-offset:2px}
-#recentStatus{margin:0}
+#recentStatus{margin:0}.tools{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px}
+.tools button{margin:0;border:1px solid #8886;border-radius:5px;background:#8881;color:inherit}
+.tools button:hover{background:#8883}
 </style>
 <h1>PointSave</h1>
 <div id="isoff" hidden>
@@ -20,14 +22,18 @@ li button:hover{background:#8882}button:focus-visible{outline:2px solid #5085ff;
 <p>Point at a picture and press <kbd id="key">Alt+S</kbd>, or right-click it and choose <b>Save image as PNG</b>.</p>
 <label><input type="radio" name="format" value="png"> Always save as PNG</label>
 <label><input type="radio" name="format" value="original"> Keep the site's original file</label>
-<label style="margin-top:10px"><input type="checkbox" id="duplicates"> Tell me if I already saved a picture</label>
+<label style="margin-top:10px" title="Uses the top page’s hostname. Incognito saves stay in Saved Images."><input type="checkbox" id="folders"> A folder per website</label>
+<label><input type="checkbox" id="duplicates"> Tell me if I already saved a picture</label>
 <div class="row"><button id="forget">Forget these</button><span id="forgotten" class="note" role="status"></span></div>
 <section aria-labelledby="recentTitle">
 <h2 id="recentTitle">Recent saves</h2>
 <ul id="recent"></ul>
 <p id="recentStatus" class="note" role="status"></p>
 </section>
-<button id="folder">Open Downloads</button> <button id="keys">Change shortcut</button> <button id="settings">Download settings</button> <button id="turnoff">Turn off</button>
+<div class="tools">
+<button id="folder">Open Downloads</button><button id="keys">Change shortcut</button>
+<button id="settings">Download settings</button><button id="turnoff">Turn off</button>
+</div>
 <p class="note" style="margin:12px 0 0">Asked where to save every time? Turn that off in Download settings.</p>
 </div>
 <p id="problem" role="alert" style="margin:0"></p>
