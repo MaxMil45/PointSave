@@ -52,6 +52,15 @@ export const make=(at,A,B)=>{const P={},W={};
  add('maskicon',`<div id=t style="width:80px;height:80px;background:#c00;mask:url(/logodark.png) center/contain no-repeat;-webkit-mask:url(/logodark.png) center/contain no-repeat"></div>`,ok(500));
  add('pseudohalf',`<style>#t{${box}width:600px}#t::before{content:"";position:absolute;right:0;top:0;width:50%;height:100%;background:url(/a.png) center/cover}</style><div id=t data-px=.75></div>`,a);
  add('pseudodim',`<style>#t{${box}}#t::before{content:"";position:absolute;inset:0;background:url(/a.png) center/cover;opacity:.4}</style><div id=t></div>`,a);
+ // Written into an empty frame, as many ads are. That removes every listener the frame had.
+ const written=(id,layer='')=>`<div style="${box}"><iframe id=${id} width=300 height=200 style="border:0"></iframe>${layer}</div><script>{const d=document.querySelector('iframe').contentDocument;d.open();d.write('<!doctype html><body style="margin:0"><img src="${A}/a.png" width=300 height=200>');d.close()}</script>`;
+ add('adwritten',written('t'),a);
+ add('adwrittenlayer',written('f','<a id=t href="/clicked" style="position:absolute;inset:0"></a>'),a);
+ // Mirrored or inverted by a box the page can't look into.
+ const closed=css=>`<div id=t style="display:block;width:300px;height:200px"><img src="/a.png" width=300 height=200 style="display:block"></div><script>t.attachShadow({mode:'closed'}).innerHTML='<div style="${css}"><slot></slot></div>'</script>`;
+ add('slotclosedflip',closed('transform:scaleX(-1)'),a);
+ add('slotclosedinvert',closed('filter:invert(1)'),a);
+ add('blobrevoked',`${at('')}<script>fetch('/a.webp').then(r=>r.blob()).then(b=>{const u=URL.createObjectURL(b);t.onload=()=>URL.revokeObjectURL(u);t.src=u})</script>`,ok(600));
  // maps, frames, zoom
  add('imagemap',`<img id=t src="/a.png" width=300 height=200 usemap="#m"><map name=m><area shape=rect coords="0,0,300,200" href="/clicked"></map>`,a);
  add('csszoom',`<div style="zoom:.8"><img id=t src="/a.png" width=400 height=267 style="padding:10px;margin-left:120px"></div>`,a);
