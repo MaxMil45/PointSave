@@ -280,7 +280,7 @@ async function suite(name, exe) {
         if (probe === 'synthetic' || probe === 'clipboard') button?.click();
         if (probe === 'focus') button?.focus();
         const r = button?.getBoundingClientRect();
-        return { text: root?.textContent, labels: buttons.map(b => b.textContent), written: globalThis.written, at: r && [r.x + r.width / 2, r.y + r.height / 2] };
+        return { text: root?.textContent, labels: buttons.map(b => b.textContent), pictures: buttons.filter(b => b.querySelector('img')).map(b => b.getAttribute('aria-label')), written: globalThis.written, at: r && [r.x + r.width / 2, r.y + r.height / 2] };
       } }))[0].result;
     }, probe, index);
     const popupPage = async () => {
@@ -330,6 +330,43 @@ async function suite(name, exe) {
       const names = await again.$eval('#recent', el => el.textContent);
       report('Recent saves leaves out a deleted file', !names.includes('A very long picture'), names);
       await again.close();
+    }
+    if (!only || only.includes('folders')) {
+      const popup = await popupPage();
+      report('site folders start off', !await popup.$eval('#folders', el => el.checked));
+      await popup.click('#folders');
+      await popup.close();
+      await show(page, `${A}/page?c=ad`);
+      const saved = await go();
+      report('an embedded picture saves under the top site, without the port', saved.status === 'ok' && path.dirname(saved.path) === path.join(dir, 'localhost'), saved.path);
+      await sw.evaluate(() => chrome.storage.local.set({ folders: false }));
+    }
+    if (!only || only.includes('choices')) {
+      // Four distinct files, plus the first one at half size. The page shows only a black silhouette.
+      pages.choices = at('/a.png', 'style="filter:brightness(0)" data-zoom-image="/small.png" data-zoom="/b.png" data-full="/square.png" data-large="/hero.png"');
+      await show(page, `${A}/page?c=choices`);
+      const count = () => fs.readdirSync(dir).length, before = count();
+      const result = await go(), offer = await toastInfo('synthetic', 1);
+      await wait(200);
+      report('up to three distinct labelled pictures, nothing saved by a synthetic click',
+        result.status === 'unsure' && count() === before && offer.pictures.length === 3 &&
+        offer.pictures[1]?.includes('2 of 3, 1200 × 800') && offer.pictures[2]?.includes('500 × 500'), offer);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Enter');
+      let saved;
+      for (let i = 0; i < 40; i++) {
+        await wait(100);
+        if ((await toastInfo()).text?.startsWith('Saved')) {
+          saved = await sw.evaluate(async () => (await chrome.downloads.search({ state: 'complete', orderBy: ['-endTime'], limit: 1 }))[0]?.filename);
+          break;
+        }
+      }
+      report('the keyboard saves exactly the second picture', count() === before + 1 && !!saved && sha(fs.readFileSync(saved)) === sha(files['b.png']), saved);
+      rotate = 0;
+      await show(page, `${A}/page?c=rotating`);
+      const single = await go(), prompt = await toastInfo();
+      report('one unconfirmed file keeps the single preview and screenshot option', single.status === 'unsure' && !prompt.pictures.length && prompt.labels.join() === 'Save this one,Save screenshot', prompt);
     }
     if (!only || only.includes('twotabs')) {
       // Two tabs on different sites, saving pictures from the same third site at once.

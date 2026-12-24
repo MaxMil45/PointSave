@@ -438,7 +438,22 @@ async function pick(job, report, failed, opened) {
   };
   if (!found.length) return { status: 'none', clear, screenshot: clear ? null : await takeScreenshot() };
   const matches = found.filter(c => c.match).sort((a, b) => b.w * b.h - a.w * a.h);
-  if (!matches.length) return job.guess ? { status: 'none' } : { status: 'unsure', file: await output(job, first), screenshot: await takeScreenshot() };
+  if (!matches.length) {
+    if (job.guess) return { status: 'none' };
+    // Only files the page named, already decoded here. Compare small samples across layers and retries
+    // so another address or resolution of one picture doesn't fill the chooser.
+    const options = [], previews = job.previews || [];
+    for (const c of found) {
+      if (previews.length >= 3) break;
+      if (job.guesses.includes(c.url)) continue;
+      const sample = Array.from(cells(c.pic, { x: 0, y: 0, w: c.w, h: c.h }, '#888'));
+      if (previews.some(other => same(sample, other, true))) continue;
+      const file = await output(job, c);
+      previews.push(sample);
+      options.push({ file, sample });
+    }
+    return { status: 'unsure', options, screenshot: await takeScreenshot() };
+  }
   // A bigger file with nothing extra in it is just a stretched copy of a smaller one.
   const lost = (c, factor, smaller) => c.type === 'svg' || c.animated ? null : detailLost(c.pic, factor, smaller);
   const copyOf = (big, c) => {

@@ -193,7 +193,7 @@ function loadBackground({ fpForUrl, downloadState = () => 'complete' } = {}) {
         const state = downloadState();
         if (state === 'USER_CANCELED') throw new Error('USER_CANCELED');
         const id = nextDl++;
-        const base = filename.split('/').pop();
+        const base = filename.split('/').slice(1).join('\\');
         downloads.set(id, { id, url, filename: `C:\\Downloads\\Saved Images\\${base}`, state, fileSize: 1234, exists: true, byExtensionId: 'ext-id', endTime: new Date().toISOString() });
         return id;
       },
@@ -209,6 +209,32 @@ function loadBackground({ fpForUrl, downloadState = () => 'complete' } = {}) {
   vm.runInContext(readExt('background.js'), ctx);
   return { ctx, storage, downloads, toasts };
 }
+
+test('website folders use a safe hostname only and never apply in private tabs', async () => {
+  const fingerprint = fp.fingerprintFromRgba(makeScene(12), 160, 120);
+  const { ctx, storage, downloads } = loadBackground({ fpForUrl: () => fingerprint });
+  for (const [page, folder] of [
+    ['https://example.COM.:8443/path?q=1', 'example.com'], ['https://[2001:db8::1]/', '2001_db8__1'],
+    ['https://con.example', '_con.example'], ['https://LPT1./', '_lpt1'], ['https://abc*def.test/', 'abc_def.test'],
+    ['https://bücher.example/', 'xn--bcher-kva.example'], ['https://' + 'a'.repeat(63) + '.test', 'a'.repeat(63)],
+    ['file:///C:/picture.png', ''], ['data:,x', ''], ['invalid', ''], [undefined, '']
+  ]) assert.equal(ctx.siteFolder(page), folder, page);
+
+  const file = { url: 'blob:1', name: 'fox.png', bytes: 1234, w: 160, h: 120 };
+  const first = await ctx.store(1, file, false, 'one.example');
+  const second = await ctx.store(2, file, false, 'two.example');
+  assert.ok(first.path.endsWith('one.example\\fox.png'));
+  assert.ok(second.path.endsWith('two.example\\fox.png'));
+  assert.equal(second.duplicate.name, 'fox.png');
+  assert.equal(storage.savedPictures.length, 2);
+  assert.ok(!JSON.stringify(storage.savedPictures).includes('.example'));
+  await ctx.undo(2, storage.savedPictures[1].id, false);
+  assert.equal(downloads.size, 1);
+  assert.equal(storage.savedPictures.length, 1);
+  const privateSave = await ctx.store(99, file, true, 'private.example');
+  assert.ok(privateSave.path.endsWith('Saved Images\\fox.png'));
+  assert.equal(storage.savedPictures.length, 1);
+});
 
 test('store() notifies on repeat, skips gone files, respects incognito, off switch, Undo and silent errors', async () => {
   const f1 = fp.fingerprintFromRgba(makeScene(12, 160, 120), 160, 120);

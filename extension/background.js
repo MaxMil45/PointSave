@@ -26,7 +26,7 @@ async function handleAction(tab, actions, action) {
   if (action.copy) return offscreen({ op: 'copy', file: action.copy });
   offers.delete(tab.id);
   if (action.undo) await undo(tab.id, action.undo, tab.incognito);
-  else if (action.file?.url?.startsWith(`blob:${location.origin}/`)) await store(tab.id, action.file, tab.incognito);
+  else if (action.file?.url?.startsWith(`blob:${location.origin}/`)) await store(tab.id, action.file, tab.incognito, action.folder);
   return null;
 }
 
@@ -40,7 +40,7 @@ function toast(tabId, data) {
     const actions = data.actions.map(a => ({ ...a, token: crypto.randomUUID() }));
     offers.set(tabId, actions);
     setTimeout(() => { if (offers.get(tabId) === actions) offers.delete(tabId); }, 20000);
-    data = { ...data, actions: actions.map(({ label, token, copy, undo }) => ({ label, token, copy: !!copy, undo: !!undo })) };
+    data = { ...data, actions: actions.map(({ label, token, copy, undo, preview }) => ({ label, token, copy: !!copy, undo: !!undo, preview })) };
   }
   return call(tabId, 0, 'toast', data).catch(() => {});
 }
@@ -141,6 +141,16 @@ async function noImage(tabId) {
   return { status: 'none' };
 }
 
+// Only a single Windows path component from the top page. URL handles ports and international names.
+function siteFolder(page) {
+  try {
+    let name = new URL(page).hostname.replace(/^\[|\]$/g, '').replace(/[^a-z0-9._-]/gi, '_')
+      .replace(/^\.+/, '');
+    if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name)) name = '_' + name;
+    return name.slice(0, 64).replace(/\.+$/, '');
+  } catch { return ''; }
+}
+
 async function run(tab, useMenu) {
   const tabId = tab.id;
   offers.delete(tabId);
@@ -174,7 +184,9 @@ async function run(tab, useMenu) {
   const [hits, shot] = await look();
   if (!hits.length) return noImage(tabId);
 
-  const { format } = await chrome.storage.local.get({ format: 'png' });
+  const { format, folders } = await chrome.storage.local.get({ format: 'png', folders: false });
+  const folder = folders === true && tab.incognito === false ? siteFolder(tab.url) : '';
+  const choices = [], previews = [];
   // blob: addresses only exist inside their own page.
   const readInPage = async (hit, urls) => (await Promise.all(urls.map(u => call(tabId, hit.frameId, 'read', u)))).filter(Boolean);
   const isBlob = u => u.startsWith('blob:');
@@ -183,8 +195,16 @@ async function run(tab, useMenu) {
   const attempt = async (hit, shot, only) => {
     const urls = only || [...await readInPage(hit, hit.urls.filter(isBlob)), ...hit.urls.filter(u => !isBlob(u))].slice(0, 8);
     const guesses = only ? [] : larger(urls.find(u => /^https?:/.test(u))).filter(u => !urls.includes(u));
-    const job = { ...hit, urls, guesses, title: hit.title || tab.title, shot, offset: shift(await placeOf(hit.frameId)), viewWidth: top?.width, format };
-    return withReferrer(/^https?:/.test(hit.page) ? hit.page : tab.url, [...urls, ...guesses], () => offscreen({ op: 'process', job }));
+    const job = { ...hit, urls, guesses, title: hit.title || tab.title, shot, offset: shift(await placeOf(hit.frameId)), viewWidth: top?.width, format, previews };
+    const result = await withReferrer(/^https?:/.test(hit.page) ? hit.page : tab.url, [...urls, ...guesses], () => offscreen({ op: 'process', job }));
+    if (result.status === 'unsure') {
+      for (const { file, sample } of result.options) {
+        choices.push(file);
+        previews.push(sample);
+      }
+      return { status: 'unsure', file: choices[0], screenshot: result.screenshot, report: result.report };
+    }
+    return result;
   };
 
   const slow = setTimeout(() => toast(tabId, { tone: 'busy', title: 'Getting the image…' }), 700);
@@ -240,13 +260,17 @@ async function run(tab, useMenu) {
   } finally { clearTimeout(slow); }
 
   const size = r.file && `${r.file.w} × ${r.file.h}`;
-  const shotAction = r.screenshot ? [{ label: 'Save screenshot', file: r.screenshot }] : [];
-  if (r.status === 'ok') return { ...r, ...await store(tabId, r.file, tab.incognito) };
+  const shotAction = r.screenshot ? [{ label: 'Save screenshot', file: r.screenshot, folder }] : [];
+  if (r.status === 'ok') return { ...r, ...await store(tabId, r.file, tab.incognito, folder) };
   if (r.status === 'low') await toast(tabId, { tone: 'warn', title: 'Low quality. Save anyway?', thumb: r.file.thumb,
     detail: r.soft ? `It's ${size}, but looks like a smaller picture that was stretched. No sharper version was found.`
-      : `Only ${size}, stretched to fill a bigger space. No bigger version was found.`, actions: [{ label: 'Save anyway', file: r.file }] });
-  else if (r.status === 'unsure') await toast(tabId, { tone: 'warn', title: "Couldn't confirm. Not saved", thumb: r.file.thumb,
-    detail: `This may not be the picture you pointed at (${size}).`, actions: [{ label: 'Save this one', file: r.file }, ...shotAction] });
+      : `Only ${size}, stretched to fill a bigger space. No bigger version was found.`, actions: [{ label: 'Save anyway', file: r.file, folder }] });
+  else if (r.status === 'unsure' && choices.length > 1) {
+    const pictures = choices.map(file => ({ label: `${file.w} × ${file.h}`, preview: file.thumb, file, folder }));
+    await toast(tabId, { tone: 'warn', title: 'Which picture did you mean?', detail: 'Nothing saved yet. Choose a picture to save it.',
+      actions: [...pictures, ...shotAction] });
+  } else if (r.status === 'unsure') await toast(tabId, { tone: 'warn', title: "Couldn't confirm. Not saved", thumb: r.file.thumb,
+    detail: `This may not be the picture you pointed at (${size}).`, actions: [{ label: 'Save this one', file: r.file, folder }, ...shotAction] });
   else await toast(tabId, { tone: 'bad', title: hit.kind === 'video' ? "That's a protected video" : "The site won't give up this image",
     detail: r.screenshot ? 'Nothing was saved. You can save a screenshot of it instead.' : 'Nothing was saved.', actions: shotAction });
   return r;
@@ -261,9 +285,14 @@ const updateSaved = fn => savedQueue = savedQueue.catch(() => {}).then(async () 
 });
 
 // true: the file is still there, false: it is gone, null: the browser no longer knows.
-async function stillThere(id) {
+async function stillThere(id, newPath) {
   if (!Number.isInteger(id)) return null;
-  const look = async () => (await chrome.downloads.search({ id })).find(d => d.byExtensionId === chrome.runtime.id)?.exists ?? null;
+  const look = async () => {
+    const item = (await chrome.downloads.search({ id })).find(d => d.byExtensionId === chrome.runtime.id);
+    // The same name can exist on two sites. Only a reused full path replaces the earlier file.
+    if (item?.filename === newPath) return false;
+    return item?.exists ?? null;
+  };
   try {
     const first = await look();
     if (first !== true) return first;
@@ -285,8 +314,8 @@ async function fingerprint(file) {
   } catch { return null; }
 }
 
-// Finds an earlier save that looks the same. Called once the new file is on disk under savedName.
-async function findEarlier(fp, savedName) {
+// Finds an earlier save that looks the same. Called once the new file is on disk under newPath.
+async function findEarlier(fp, newPath) {
   try {
     const { savedPictures } = await chrome.storage.local.get({ savedPictures: [] });
     const list = Array.isArray(savedPictures) ? savedPictures : [];
@@ -294,8 +323,7 @@ async function findEarlier(fp, savedName) {
     let match = null;
     for (const entry of list) {
       if (!isSameFingerprint(fp, entry.fp)) continue;
-      // Names are never reused while the old file is there, so the same name means it is gone.
-      const there = entry.name !== savedName && await stillThere(entry.id);
+      const there = await stillThere(entry.id, newPath);
       if (there === false) { goneIds.push(entry.id); continue; }
       match = { ...entry, there };
       break;
@@ -304,13 +332,14 @@ async function findEarlier(fp, savedName) {
   } catch { return null; }
 }
 
-async function store(tabId, file, incognito) {
+async function store(tabId, file, incognito, folder = '') {
   try {
     const isPrivate = incognito ?? ((await chrome.tabs.get(tabId).catch(() => null))?.incognito !== false);
     // A shared worker can start a normal-profile download even for a private tab.
     // Mark only known normal saves on the local blob URL so the popup can safely list them.
     const url = isPrivate ? file.url : file.url + '#saved';
-    const id = await chrome.downloads.download({ url, filename: `${FOLDER}/${file.name}`, conflictAction: 'uniquify', saveAs: false });
+    const destination = !isPrivate && folder ? `${FOLDER}/${folder}` : FOLDER;
+    const id = await chrome.downloads.download({ url, filename: `${destination}/${file.name}`, conflictAction: 'uniquify', saveAs: false });
     // Compute the fingerprint while the download runs, so saving is not delayed.
     const fpJob = isPrivate ? null : fingerprint(file);
     let item;
@@ -321,7 +350,7 @@ async function store(tabId, file, incognito) {
     }
     if (item?.state !== 'complete' || item.fileSize !== file.bytes) throw new Error(item?.error || 'incomplete');
     const savedName = item.filename.split(/[\\/]/).pop();
-    const fp = await fpJob, dup = fp && await findEarlier(fp, savedName);
+    const fp = await fpJob, dup = fp && await findEarlier(fp, item.filename);
     const small = !file.screenshot && Math.max(file.w, file.h) < 400;
     await toast(tabId, { tone: 'good', title: file.screenshot ? 'Screenshot saved' : 'Saved', thumb: file.thumb,
       detail: `${savedName} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${file.cut ? ' · cut from a sheet of icons' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}`,
