@@ -421,22 +421,15 @@
     } catch { return null; }
   }
 
-  // On a bare SVG page the message sits in a holder, which would cover the picture if it stayed.
-  function drop(host) {
-    const holder = host?.parentNode;
-    host?.remove();
-    if (holder instanceof SVGForeignObjectElement) holder.remove();
-  }
-
   // Our own message must not end up in the snapshot.
   async function hideToast() {
     if (!toastHost) return;
-    drop(toastHost); toastHost = null;
+    toastHost.remove(); toastHost = null;
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   }
 
   function toast({ tone, title, detail, thumb, actions = [] }) {
-    drop(toastHost);
+    toastHost?.remove();
     const css = (el, s) => { el.style.cssText = s; return el; };
     const make = tag => document.createElementNS('http://www.w3.org/1999/xhtml', tag); // the page may be a bare SVG file
     const host = toastHost = css(make('div'), 'all:initial;position:fixed;inset:auto 20px 20px auto;margin:0;padding:0;border:0;background:none;z-index:2147483647');
@@ -454,7 +447,7 @@
     for (const a of actions) {
       const b = css(make('button'), 'margin:8px 8px 0 0;padding:5px 10px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:600 13px "Segoe UI",sans-serif;cursor:pointer');
       b.textContent = a.label;
-      b.onclick = e => { if (e.isTrusted) { drop(host); chrome.runtime.sendMessage({ to: 'background', op: 'store', file: a.file }); } };
+      b.onclick = e => { if (e.isTrusted) { host.remove(); chrome.runtime.sendMessage({ to: 'background', op: 'store', file: a.file }); } };
       text.append(b);
     }
     card.append(text);
@@ -464,14 +457,15 @@
       const holder = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
       holder.setAttribute('width', '100%'); holder.setAttribute('height', '100%');
       holder.append(host); root.append(holder);
+      host.remove = () => holder.remove(); // left behind, it would cover the picture next time
     } else root.append(host);
     try { host.popover = 'manual'; host.showPopover(); css(host, host.style.cssText + ';display:block'); } catch { /* still visible through z-index */ }
-    setTimeout(() => drop(host), actions.length ? 15000 : 4000);
+    setTimeout(() => host.remove(), actions.length ? 15000 : 4000);
   }
 
   // Turning PointSave off stops everything here.
   function stop() {
-    listening.abort(); drop(toastHost); toastHost = null;
+    listening.abort(); toastHost?.remove(); toastHost = null;
     last = menu = null;
     chrome.storage?.onChanged.removeListener(changed);
     delete globalThis.__imageSaver;
