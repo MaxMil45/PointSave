@@ -1,9 +1,16 @@
 (async () => {
-  const { format } = await chrome.storage.local.get({ format: 'png' });
+  const { format, duplicates } = await chrome.storage.local.get({ format: 'png', duplicates: true });
   for (const r of document.querySelectorAll('[name=format]')) {
     r.checked = r.value === format;
     r.onchange = () => chrome.storage.local.set({ format: r.value });
   }
+  const dup = document.getElementById('duplicates');
+  dup.checked = !!duplicates;
+  dup.onchange = () => chrome.storage.local.set({ duplicates: dup.checked });
+  document.getElementById('forget').onclick = async () => {
+    await chrome.storage.local.remove('savedPictures');
+    document.getElementById('forgotten').textContent = 'Forgotten';
+  };
   const cmd = (await chrome.commands.getAll()).find(c => c.name === 'save-image');
   document.getElementById('key').textContent = cmd?.shortcut || 'no shortcut set';
   document.getElementById('folder').onclick = () => chrome.downloads.showDefaultFolder();
@@ -26,6 +33,9 @@
     await show();
     document.getElementById('setup').focus();
   };
-  chrome.storage.onChanged.addListener(changes => { if (changes.agreed) show(); });
+  chrome.storage.onChanged.addListener(changes => {
+    if (changes.agreed) show();
+    if (changes.duplicates) dup.checked = changes.duplicates.newValue !== false;
+  });
   await show();
 })();
