@@ -15,7 +15,7 @@ Use the statement in [listing.md](listing.md#single-purpose-statement-both-store
 ### downloads
 
 ```text
-PointSave's job is to save a file. It uses downloads to save the chosen picture into a "Saved Images" folder without a Save As box, to check that the whole file arrived, to check whether a previously saved file is known to be gone before noting a repeat, to open the Downloads folder from the toolbar popup, and to delete a picture it has just saved when the user presses Undo. It only looks up downloads it started itself.
+PointSave's job is to save a file. It uses downloads to save the chosen picture into a "Saved Images" folder without a Save As box, to check that the whole file arrived, to check whether a previously saved file is known to be gone before noting a repeat, to show up to three recent normal-window saves by name and time in the popup, to reveal one in its folder, to open the Downloads folder, and to delete a picture it has just saved when the user presses Undo. It only looks up downloads it started itself.
 ```
 
 ### offscreen
@@ -58,7 +58,7 @@ The user can point at a picture on any website, including inside frames from oth
 
 | Permission | Lines |
 |---|---|
-| `downloads` | `background.js` (`downloads.download`, `downloads.search`, and for Undo `downloads.removeFile` and `downloads.erase`); `popup.js` 9 (`showDefaultFolder`) |
+| `downloads` | `background.js` (`downloads.download`, `downloads.search`, and for Undo `downloads.removeFile` and `downloads.erase`); `popup.js` (`search`, `onChanged`, `onErased`, `show`, `showDefaultFolder`) |
 | `offscreen` | `background.js` 25–26 (`hasDocument`, `createDocument`). The page needs `document`, `Image`, `URL.createObjectURL` and a worker: `offscreen.js` 9, 48–49, 204, 212 |
 | `scripting` | `background.js` 16–19, 75–76, 110–112 and `consent.js` 17 (`executeScript`); `consent.js` 9–11 (registers and unregisters the content script) |
 | `storage` | `background.js` (format, repeat alerts, saved-picture fingerprints); `consent.js` (agreement); `popup.js` (format, repeat alerts, Forget these, agreement); `welcome.js` (agreement); `content.js` (agreement) |
@@ -94,6 +94,8 @@ Manifest V3 requires all logic to be in the package. Fetching things such as ima
 | Guessed addresses of bigger copies | Also requested, so a site may see requests for files the page did not load | `larger.js`; `offscreen.js` 293 |
 | Origin of the page | Sent as the Referer to those hosts | `background.js` 45–51 |
 | Retry from inside the page | If the file cannot be fetched or confirmed, the page itself fetches it once more. The page's own referrer rules apply, so this can include the full page address | `background.js` 195–201; `content.js` 415–420 |
+| Recent saves | The popup queries completed local PointSave downloads marked as normal saves, filters by extension ID, existence and private status, and shows up to three names and times. No new list is kept | `popup.js`, `background.js` |
+| Clipboard | Copy writes the saved picture as PNG on a user click only. Animations copy as a still. There is no clipboard read or extra permission | `content.js`, `background.js`, `offscreen.js` |
 | The finished download | Its name, size and state are read back, to report the result | `background.js` 219–229 |
 | File name | From the picture's description or the page title | `offscreen.js` 195–201 |
 | File type and repeat-alert settings | Stored locally with `chrome.storage.local` | `popup.js`, `background.js` |
@@ -121,7 +123,7 @@ The boxes are pictured on [Chrome: privacy fields](https://developer.chrome.com/
 
 ### Certifications
 
-In substance they say: user data is not sold or passed to third parties outside the allowed cases, not used for anything unrelated to the single purpose, and not used to judge creditworthiness. **Read them yourself before ticking: you are the one certifying.** What the code does: nothing is sold, and nothing is used for anything but saving the picture. The point to think about is "passed to third parties". The site hosting a picture receives the request for it, which may carry the user's cookies for that site and names the site the picture was on. That is how any browser fetches a picture, and it happens only when the user asks to save. We read it as part of the single purpose, but neither store says so in as many words. The rules behind them are in [Chrome policy: Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) (checked 23 December 2026).
+In substance they say: user data is not sold or passed to third parties outside the allowed cases, not used for anything unrelated to the single purpose, and not used to judge creditworthiness. **Read them yourself before ticking: you are the one certifying.** What the code does: nothing is sold, and the data is used only to save the picture and help the user find or copy it. The point to think about is "passed to third parties". The site hosting a picture receives the request for it, which may carry the user's cookies for that site and names the site the picture was on. That is how any browser fetches a picture, and it happens only when the user asks to save. We read it as part of the single purpose, but neither store says so in as many words. The rules behind them are in [Chrome policy: Limited Use](https://developer.chrome.com/docs/webstore/program-policies/limited-use) (checked 23 December 2026).
 
 Two related rules. Chrome asks for user data to be sent with modern encryption ([Handling requirements](https://developer.chrome.com/docs/webstore/program-policies/policies), checked 23 December 2026), and a picture on a plain `http` page is still fetched over `http`. Edge wants opt-in agreement inside the extension before data is shared with third parties, and a way to opt out ([Edge policy 1.5.3](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies), checked 23 December 2026). The first-run page described below is meant to cover that, and the popup's Turn off button is the way to opt out.
 

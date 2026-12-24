@@ -9,16 +9,41 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
 });
 chrome.commands.onCommand.addListener((name, tab) => { if (name === 'save-image' && tab) saveFromTab(tab); });
 chrome.contextMenus.onClicked.addListener((_info, tab) => { if (tab) saveFromTab(tab, true); });
-chrome.runtime.onMessage.addListener((m, sender) => {
-  if (m.to === 'background' && m.op === 'store' && sender.tab && m.file?.url?.startsWith(`blob:${location.origin}/`)) store(sender.tab.id, m.file, sender.tab.incognito);
-  if (m.to === 'background' && m.op === 'undo' && sender.tab && Number.isInteger(m.id)) undo(sender.tab.id, m.id, sender.tab.incognito);
+// Only the top frame can use the actions on its current message. Never accept a file or URL from a tab.
+const offers = new Map();
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.to !== 'background' || sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) return;
+  const tab = sender.tab, actions = offers.get(tab.id);
+  if (!actions || !Number.isInteger(m.index) || typeof m.token !== 'string') return;
+  const action = actions[m.index];
+  if (!action || action.token !== m.token) return;
+  handleAction(tab, actions, action).then(reply, () => reply(null));
+  return true;
 });
+
+async function handleAction(tab, actions, action) {
+  if (!await agreed() || actions !== offers.get(tab.id)) return null;
+  if (action.copy) return offscreen({ op: 'copy', file: action.copy });
+  offers.delete(tab.id);
+  if (action.undo) await undo(tab.id, action.undo, tab.incognito);
+  else if (action.file?.url?.startsWith(`blob:${location.origin}/`)) await store(tab.id, action.file, tab.incognito);
+  return null;
+}
 
 const call = async (tabId, frameId, method, ...args) => (await chrome.scripting.executeScript({
   target: { tabId, frameIds: [frameId] }, args: [method, args],
   func: (method, args) => globalThis.__imageSaver?.[method](...args)
 }))[0]?.result;
-const toast = (tabId, data) => call(tabId, 0, 'toast', data).catch(() => {});
+function toast(tabId, data) {
+  offers.delete(tabId);
+  if (data.actions?.length) {
+    const actions = data.actions.map(a => ({ ...a, token: crypto.randomUUID() }));
+    offers.set(tabId, actions);
+    setTimeout(() => { if (offers.get(tabId) === actions) offers.delete(tabId); }, 20000);
+    data = { ...data, actions: actions.map(({ label, token, copy, undo }) => ({ label, token, copy: !!copy, undo: !!undo })) };
+  }
+  return call(tabId, 0, 'toast', data).catch(() => {});
+}
 
 let starting;
 async function offscreen(message) {
@@ -118,6 +143,7 @@ async function noImage(tabId) {
 
 async function run(tab, useMenu) {
   const tabId = tab.id;
+  offers.delete(tabId);
   await call(tabId, 0, 'hideToast');
   const frames = (await chrome.scripting.executeScript({
     target: { tabId, allFrames: true }, args: [useMenu], func: m => globalThis.__imageSaver?.pointer(m)
@@ -280,12 +306,13 @@ async function findEarlier(fp, savedName) {
 
 async function store(tabId, file, incognito) {
   try {
-    const id = await chrome.downloads.download({ url: file.url, filename: `${FOLDER}/${file.name}`, conflictAction: 'uniquify', saveAs: false });
+    const isPrivate = incognito ?? ((await chrome.tabs.get(tabId).catch(() => null))?.incognito !== false);
+    // A shared worker can start a normal-profile download even for a private tab.
+    // Mark only known normal saves on the local blob URL so the popup can safely list them.
+    const url = isPrivate ? file.url : file.url + '#saved';
+    const id = await chrome.downloads.download({ url, filename: `${FOLDER}/${file.name}`, conflictAction: 'uniquify', saveAs: false });
     // Compute the fingerprint while the download runs, so saving is not delayed.
-    const fpJob = (async () => {
-      const isPrivate = incognito ?? ((await chrome.tabs.get(tabId).catch(() => null))?.incognito !== false);
-      return isPrivate ? null : fingerprint(file);
-    })();
+    const fpJob = isPrivate ? null : fingerprint(file);
     let item;
     for (let i = 0; i < 600; i++) {
       [item] = await chrome.downloads.search({ id });
@@ -299,7 +326,7 @@ async function store(tabId, file, incognito) {
     await toast(tabId, { tone: 'good', title: file.screenshot ? 'Screenshot saved' : 'Saved', thumb: file.thumb,
       detail: `${savedName} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${file.cut ? ' · cut from a sheet of icons' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}`,
       note: dup?.match ? formatDuplicateNotice(dup.match) : '',
-      actions: [{ label: 'Undo', undo: id }] });
+      actions: [{ label: 'Undo', undo: id }, { label: file.animated ? 'Copy still' : 'Copy', copy: file }] });
     if (dup?.fp) {
       const gone = new Set(dup.goneIds);
       await updateSaved((list, duplicates) => duplicates

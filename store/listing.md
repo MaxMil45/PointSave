@@ -49,6 +49,8 @@ WHAT IT DOES
 • Reaches awkward places: backgrounds, under invisible layers, ads inside frames, tilted images, and single icons, which it cuts out of a sheet.
 • Warns you when it can tell that the only copy is low quality or stretched.
 • Tells you if you already saved a picture before, even in another size or file format, without stopping the save.
+• Lets you copy a saved picture to paste elsewhere. Copy needs a secure page that allows it and may be unavailable for very large pictures.
+• Shows recent saves in the popup with a Show in folder button.
 • Never clicks on the page.
 
 You can also choose to keep the site's original file type.
@@ -65,6 +67,8 @@ PointSave has no account, ads, analytics or server of its own. The developer rec
 • It does nothing on any page until you have read what it handles and agreed. You can turn it off again from its icon.
 • While it is on, it notes on each page where your mouse is and when it last moved, so the shortcut knows what you mean. This is kept in memory only.
 • When you save, it takes a snapshot of the visible tab to check the file. The snapshot stays on your computer.
+• Only when you press Copy, it puts a PNG on your clipboard (a still for animations). It never reads the clipboard.
+• Recent saves shows up to three available files by name and time from the browser’s download records. Only new saves in normal windows are eligible. No extra list is kept.
 • It names the file from its description or the page title.
 • It downloads the file, and any bigger copies it tries, from the sites that host them. Those requests may include your cookies for those sites. They normally name only the website you were saving from. If a picture has to be fetched again from inside the page, that site's own rules apply, and the request can include the full page address.
 • It stores your settings (whether you agreed, that it has asked you, your choice of file type, and whether to check for repeats) in local browser storage, never synced. When repeat checking is on, it also keeps a small visual fingerprint, file name, date and download number locally for up to 500 saves in normal windows, so it can tell if you already saved a picture. It never stores page addresses and stores or shows nothing from incognito windows. You can turn this off or clear it with "Forget these" in the popup.
@@ -76,7 +80,7 @@ Open source under the MIT licence:
 https://github.com/MaxMil45/PointSave
 ```
 
-3,320 characters.
+3,813 characters.
 
 | Store | Limit for this field | Source |
 |---|---|---|

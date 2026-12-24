@@ -265,6 +265,72 @@ async function suite(name, exe) {
       await p.bringToFront(); await wait(300);
       await p.mouse.move(5, 5); await p.mouse.move(170, 120, { steps: 4 }); await wait(400);
     };
+    // Inspect the closed shadow root in the extension's isolated world. Keep the system clipboard untouched.
+    const toastInfo = (probe = null, index = 0) => sw.evaluate(async (probe, index) => {
+      const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      return (await chrome.scripting.executeScript({ target: { tabId: t.id }, args: [probe, index], func: (probe, index) => {
+        const root = [...document.documentElement.children].map(e => e instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(e)).find(r => r?.querySelector('[role=status]'));
+        const buttons = [...root?.querySelectorAll('button') || []], button = buttons[index];
+        if (probe === 'clipboard') navigator.clipboard.write = async ([item]) => {
+          globalThis.written = 'writing';
+          const blob = await item.getType('image/png'), pic = await createImageBitmap(blob);
+          globalThis.written = [blob.type, pic.width, pic.height].join();
+          pic.close();
+        };
+        if (probe === 'synthetic' || probe === 'clipboard') button?.click();
+        if (probe === 'focus') button?.focus();
+        const r = button?.getBoundingClientRect();
+        return { text: root?.textContent, labels: buttons.map(b => b.textContent), written: globalThis.written, at: r && [r.x + r.width / 2, r.y + r.height / 2] };
+      } }))[0].result;
+    }, probe, index);
+    const popupPage = async () => {
+      const popup = await browser.newPage();
+      await popup.goto(await sw.evaluate(() => chrome.runtime.getURL('popup.html')));
+      await popup.waitForFunction(() => document.querySelector('#recent li') || document.querySelector('#recentStatus').textContent, { timeout: 4000 });
+      return popup;
+    };
+    if (!only || only.includes('copy')) {
+      await show(page, `${A}/page?c=gif`);
+      const saved = await go(), before = await toastInfo('clipboard', 1);
+      report('Copy still ignores a synthetic click', saved.status === 'ok' && before.labels[1] === 'Copy still' && !before.written, before);
+      if (before.at) await page.mouse.click(...before.at);
+      let after;
+      for (let i = 0; i < 30; i++) {
+        await wait(100); after = await toastInfo();
+        if (!after.text?.startsWith('Copying')) break;
+      }
+      report('a real click copies a full-size still PNG and leaves Undo', after.written === 'image/png,192,128' && after.text?.startsWith('Copied a still PNG') && after.labels[0] === 'Undo', after);
+      pages.blocked = at('/a.png');
+      more.headers.blocked = { 'permissions-policy': 'clipboard-write=()' };
+      await show(page, `${A}/page?c=blocked`);
+      await go();
+      const blocked = await toastInfo('clipboard', 1);
+      if (blocked.at) await page.mouse.click(...blocked.at);
+      const result = await toastInfo();
+      report('a blocked clipboard gives a reason without writing', !result.written && result.text?.includes('blocks clipboard'), result);
+    }
+    if (!only || only.includes('recent')) {
+      pages.long = at('/a.png', 'alt="A very long picture name that must not push the button out of the popup"');
+      await show(page, `${A}/page?c=long`);
+      const saved = await go();
+      const popup = await popupPage();
+      const contents = await popup.evaluate(async () => {
+        const rows = document.querySelectorAll('#recent li'), first = rows[0];
+        let shown;
+        chrome.downloads.show = id => { shown = id; };
+        first?.querySelector('button').click();
+        const record = shown && (await chrome.downloads.search({ id: shown }))[0];
+        return { id: shown, count: rows.length, file: record?.filename, time: first?.querySelector('time').dateTime,
+          fits: document.body.scrollWidth <= document.body.offsetWidth, status: document.querySelector('#recentStatus').textContent };
+      });
+      report('Recent saves shows the newest file, time and folder button', contents.count > 0 && contents.count <= 3 && contents.file === saved.path && !!contents.time && contents.fits, contents);
+      await popup.close();
+      if (contents.id) await sw.evaluate(id => chrome.downloads.removeFile(id), contents.id);
+      const again = await popupPage();
+      const names = await again.$eval('#recent', el => el.textContent);
+      report('Recent saves leaves out a deleted file', !names.includes('A very long picture'), names);
+      await again.close();
+    }
     if (!only || only.includes('twotabs')) {
       // Two tabs on different sites, saving pictures from the same third site at once.
       pages.ownedA = at(`${B}/owned.png?for=${A}/`); pages.ownedB = at(`${B}/owned.png?for=${B}/`);

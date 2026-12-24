@@ -456,6 +456,31 @@
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   }
 
+  async function copyPicture(request, host) {
+    if (!isSecureContext) return 'Copy needs a secure page (HTTPS).';
+    if (!document.hasFocus()) return 'Focus this tab and try Copy again.';
+    if (document.featurePolicy?.allowsFeature('clipboard-write') === false) return 'This page blocks clipboard access.';
+    if (!navigator.clipboard?.write || !globalThis.ClipboardItem) return 'Copy is unavailable in this browser.';
+    let problem;
+    try {
+      // Start the write in the click itself. Only the extension can open the temporary file.
+      const png = chrome.runtime.sendMessage(request).then(async result => {
+        if (result?.large) problem = 'Too large to copy. Use the saved file instead.';
+        if (!result?.png) throw new Error('No PNG');
+        const blob = await (await fetch(result.png)).blob();
+        if (!document.hasFocus()) problem = 'Focus this tab and try Copy again.';
+        if (problem || !host.isConnected) throw new Error('Cancelled');
+        return blob;
+      });
+      png.catch(() => {}); // The browser can refuse the write before asking for the data.
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      return null;
+    } catch (e) {
+      if (!document.hasFocus()) return 'Focus this tab and try Copy again.';
+      return problem || (e.name === 'NotAllowedError' ? 'Clipboard access was blocked. Check site permissions.' : "Couldn’t copy. Use the saved file instead.");
+    }
+  }
+
   function toast({ tone, title, detail, note, thumb, actions = [] }) {
     toastHost?.remove();
     const css = (el, s) => { el.style.cssText = s; return el; };
@@ -477,16 +502,32 @@
       n.textContent = note;
       text.append(n);
     }
-    for (const a of actions) {
+    let copying = false, leaveAfter = Date.now() + 4000;
+    for (const [index, a] of actions.entries()) {
       const b = css(make('button'), 'margin:8px 8px 0 0;padding:5px 10px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:600 13px "Segoe UI",sans-serif;cursor:pointer');
       b.textContent = a.label;
-      b.onclick = e => { if (e.isTrusted) { host.remove(); chrome.runtime.sendMessage({ to: 'background', ...a.undo ? { op: 'undo', id: a.undo } : { op: 'store', file: a.file } }); } };
+      b.onclick = async e => {
+        if (!e.isTrusted || !host.isConnected || toastHost !== host) return;
+        const request = { to: 'background', index, token: a.token };
+        if (!a.copy) {
+          host.remove();
+          chrome.runtime.sendMessage(request).catch(() => {});
+          return;
+        }
+        if (copying) return;
+        copying = true;
+        h.textContent = 'Copying…';
+        const error = await copyPicture(request, host);
+        h.textContent = error || (a.label === 'Copy still' ? 'Copied a still PNG' : 'Copied as PNG');
+        leaveAfter = Date.now() + 4000;
+        copying = false;
+      };
       text.append(b);
     }
     card.append(text);
     host.attachShadow({ mode: 'closed' }).append(card);
     // "Saved" goes away as quickly as it always has, unless the mouse is on it.
-    if (actions[0]?.undo) setTimeout(function leave() { if (host.matches(':hover')) setTimeout(leave, 1000); else host.remove(); }, 4000);
+    if (actions[0]?.undo) setTimeout(function leave() { if (copying || Date.now() < leaveAfter || host.matches(':hover, :focus-within')) setTimeout(leave, 1000); else host.remove(); }, 4000);
     const root = document.documentElement;
     if (root instanceof SVGElement) {
       const holder = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');

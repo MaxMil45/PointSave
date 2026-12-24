@@ -1,13 +1,47 @@
 // Downloads candidates, checks them against the screen, converts to PNG.
-chrome.runtime.onMessage.addListener((m, _sender, reply) => {
-  if (m.to !== 'offscreen') return;
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m?.to !== 'offscreen' || sender.id !== chrome.runtime.id || sender.tab) return;
+  if (m.op === 'copy') {
+    clipboardPng(m.file).then(reply, () => reply(null));
+    return true;
+  }
   if (m.op === 'fingerprint') {
     fingerprintBlobUrl(m.url, m.w, m.h).then(reply, () => reply(null));
     return true;
   }
+  if (m.op !== 'process') return;
   processJob(m.job).then(reply, e => { console.error(e); reply({ status: 'none', error: String(e?.stack || e) }); });
   return true;
 });
+
+// Only on Copy. Bound decoded pixels and the base64 reply (extension messages use JSON).
+async function clipboardPng({ url, w, h, bytes, animated }) {
+  const limit = 16 * 1024 * 1024;
+  if (!url.startsWith(`blob:${location.origin}/`)) return null;
+  if (w * h > limit || bytes > limit) return { large: true };
+  let blob = await (await fetch(url)).blob();
+  if (animated || blob.type !== 'image/png') {
+    // A bitmap gives us one frame, even when the file on disk is animated.
+    if (blob.type === 'image/svg+xml') {
+      const img = new Image(), c = canvas(w, h);
+      img.src = url;
+      await img.decode();
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      blob = await toPng(c);
+    } else {
+      const pic = await createImageBitmap(blob);
+      try { blob = await toPng(pic); }
+      finally { pic.close(); }
+    }
+  }
+  if (blob.size > limit) return { large: true };
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ png: reader.result });
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
 
 // Computes a small visual fingerprint from an already-local blob: URL, capping decoded size.
 async function fingerprintBlobUrl(url, origW, origH) {
