@@ -509,6 +509,8 @@
     previous.remove();
     const host = toastHost = css(make('div'), 'all:initial!important');
     const root = host.attachShadow({ mode: 'closed' });
+    // Keys typed here are not for the page, whose own shortcuts could act on them or swallow them.
+    for (const type of ['keydown', 'keypress', 'keyup']) host.addEventListener(type, e => e.stopPropagation());
     const dialog = css(make('dialog'), 'padding:22px;border:0;border-radius:14px;background:#1c1f24;color:white;box-shadow:0 12px 60px #0007;font:14px/1.45 "Segoe UI",sans-serif;max-width:90vw;max-height:90vh;box-sizing:border-box');
     const title = coverFirst ? 'Cover details' : 'Crop screenshot', thing = start.screenshot ? 'screenshot' : 'picture';
     dialog.setAttribute('aria-label', title);

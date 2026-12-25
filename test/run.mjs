@@ -713,6 +713,11 @@ async function suite(name, exe) {
         const beforeEdit = await editor();
         await page.mouse.click(...beforeEdit.inputAt);
         await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
+        // Many sites use single letters as shortcuts. They must not see, or swallow, what is typed here.
+        await page.evaluate(() => {
+          window.heard = [];
+          for (const type of ['keydown', 'keypress', 'keyup']) document.addEventListener(type, e => { window.heard.push(type + ' ' + e.key); e.preventDefault(); });
+        });
         await page.keyboard.type('ab');
         await page.keyboard.press('ArrowLeft');
         await page.keyboard.press('Backspace');
@@ -722,6 +727,8 @@ async function suite(name, exe) {
           beforeEdit.fileStem === 'Private sample name' && beforeEdit.fileExt === '.png' &&
           afterTyping.boxes.length === 1 && afterTyping.pressed === 'true' && afterTyping.fileStem === 'ab',
           { before: beforeEdit.fileStem, after: afterTyping.fileStem, boxes: afterTyping.boxes });
+        const heard = await page.evaluate(() => window.heard);
+        report('the page hears no key typed in the file name field', heard.length === 0, heard);
         await page.keyboard.press('Escape');
         await wait(150);
         report('Escape from the file name field closes the dialog', !(await editor()).shot);
