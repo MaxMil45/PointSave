@@ -1,25 +1,34 @@
 importScripts('larger.js', 'consent.js', 'fingerprint.js', 'names.js');
-const FOLDER = 'Saved Images';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function menuTitle(format) {
   if (format === 'original') return 'Save original image';
   return 'Save image as ' + (format === 'jpg' ? 'JPG' : format === 'webp' ? 'WebP' : 'PNG');
 }
+// One menu at a time, so two quick changes can't mix. With no folders of their own, people see just the first item.
+let menuQueue = Promise.resolve();
+const buildMenu = () => menuQueue = menuQueue.catch(() => {}).then(async () => {
+  await chrome.contextMenus.removeAll();
+  const stored = await chrome.storage.local.get(['format', 'saveFolders']), { own } = readFolders(stored);
+  const add = (id, title) => new Promise(done => chrome.contextMenus.create({ id, title,
+    contexts: ['page', 'frame', 'link', 'image', 'video', 'audio', 'selection', 'editable'] }, () => { void chrome.runtime.lastError; done(); }));
+  await add('save', menuTitle(stored.format));
+  // A single & marks an access key in a menu.
+  if (own.length) for (const name of [DEFAULT_FOLDER, ...own]) await add(`to:${name}`, `Save to ${name.replaceAll('&', '&&')}`);
+});
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.format)
-    chrome.contextMenus.update('save', { title: menuTitle(changes.format.newValue) }, () => void chrome.runtime.lastError);
+  if (area === 'local' && (changes.format || changes.saveFolders)) buildMenu();
 });
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
-  await chrome.contextMenus.removeAll();
-  const { format } = await chrome.storage.local.get('format');
-  chrome.contextMenus.create({ id: 'save', title: menuTitle(format), contexts: ['page', 'frame', 'link', 'image', 'video', 'audio', 'selection', 'editable'] }, () => void chrome.runtime.lastError);
+  await buildMenu().catch(() => {});
   await onInstalled(reason);
 });
 chrome.commands.onCommand.addListener((name, tab) => {
   if (tab && ['save-image', 'copy-image', 'cover-image'].includes(name)) saveFromTab(tab, false, name === 'copy-image', name === 'cover-image');
 });
-chrome.contextMenus.onClicked.addListener((_info, tab) => { if (tab) saveFromTab(tab, true); });
+chrome.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
+  if (tab) saveFromTab(tab, true, false, false, /^to:(.+)/.exec(menuItemId)?.[1]);
+});
 // Only the top frame can use the actions on its current message. Never accept a file or URL from a tab.
 const offers = new Map();
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
@@ -186,14 +195,14 @@ async function withReferrer(page, urls, work) {
 
 // Holding or double-tapping the shortcut must not save the same picture twice.
 const busy = new Set();
-async function saveFromTab(tab, useMenu = false, copying = false, covering = false) {
+async function saveFromTab(tab, useMenu = false, copying = false, covering = false, pick = undefined) {
   if (busy.has(tab.id)) return { status: 'busy' };
   busy.add(tab.id);
   try {
     if (!await agreed()) { await openWelcome(); return { status: 'off' }; }
     chrome.action.setBadgeText({ text: '', tabId: tab.id }).catch(() => {});
     chrome.action.setTitle({ title: 'PointSave', tabId: tab.id }).catch(() => {});
-    return await run(tab, useMenu, copying, covering);
+    return await run(tab, useMenu, copying, covering, pick);
   } catch (e) {
     console.warn('PointSave:', e);
     chrome.action.setBadgeText({ text: '!', tabId: tab.id }).catch(() => {});
@@ -245,7 +254,18 @@ function siteFolder(page) {
   } catch { return ''; }
 }
 
-async function run(tab, useMenu, copying, covering) {
+// The folder for this save, or '' if the stored one can't be used. A pick from the menu stays chosen,
+// except in a private window, which leaves nothing behind.
+async function pickFolder(pick, isPrivate) {
+  const { own, chosen } = readFolders(await chrome.storage.local.get(['saveFolders', 'saveFolder']));
+  const folder = [DEFAULT_FOLDER, ...own].includes(pick) ? pick : chosen;
+  if (!isPrivate && folder !== chosen) await chrome.storage.local.set({ saveFolder: folder });
+  // The save says so once. After that, Saved Images is the choice.
+  if (!isPrivate && !folder) await chrome.storage.local.remove('saveFolder');
+  return folder;
+}
+
+async function run(tab, useMenu, copying, covering, pick) {
   const tabId = tab.id;
   offers.delete(tabId);
   await call(tabId, 0, 'hideToast');
@@ -280,7 +300,8 @@ async function run(tab, useMenu, copying, covering) {
 
   const { format, folders } = await chrome.storage.local.get({ format: 'png', folders: false });
   const site = siteFolder(tab.url);
-  const folder = folders === true && tab.incognito === false ? site : '';
+  // Buttons on the message keep this folder, even if another is chosen meanwhile.
+  const folder = { base: await pickFolder(pick, tab.incognito !== false), site: folders === true && tab.incognito === false ? site : '' };
   const choices = [], previews = [];
   // blob: addresses only exist inside their own page.
   const readInPage = async (hit, urls) => (await Promise.all(urls.map(u => call(tabId, hit.frameId, 'read', u)))).filter(Boolean);
@@ -465,7 +486,7 @@ async function patternName(file, isPrivate, preview = false) {
   return stem ? { name: stem + /\.[^.]+$/.exec(file.name)[0], fromPage } : null;
 }
 
-async function store(tabId, file, incognito, folder = '') {
+async function store(tabId, file, incognito, { base = DEFAULT_FOLDER, site = '' } = {}) {
   try {
     const source = file;
     if (file.convert) {
@@ -477,39 +498,51 @@ async function store(tabId, file, incognito, folder = '') {
     // A shared worker can start a normal-profile download even for a private tab.
     // Mark only known normal saves on the local blob URL so the popup can safely list them.
     const url = isPrivate ? file.url : file.url + '#saved';
-    const destination = !isPrivate && folder ? `${FOLDER}/${folder}` : FOLDER;
-    let named = await patternName(file, isPrivate);
-    const start = name => chrome.downloads.download({ url, filename: `${destination}/${name}`, conflictAction: 'uniquify', saveAs: false });
+    const pattern = await patternName(file, isPrivate);
+    let named, place = isFolder(base) ? base : DEFAULT_FOLDER, moved = place === base ? '' : 'Your chosen folder can’t be used, so this is in Saved Images.';
+    const start = name => chrome.downloads.download({ url, filename: `${place}/${!isPrivate && site ? site + '/' : ''}${name}`, conflictAction: 'uniquify', saveAs: false });
     const ext = /\.[^.]+$/.exec(file.name)?.[0] || '.png';
     const fallbackName = `image${ext}`;
     const retryDefault = e => {
       if (!/filename/i.test(e) || file.name === fallbackName) throw e;
       return start(fallbackName);
     };
-    const id = await start(named?.name || file.name).catch(e => {
-      // A name the browser won't take must not cost the picture.
-      if (!/filename/i.test(e)) throw e;
-      if (named) {
-        named = null;
-        return start(file.name).catch(retryDefault);
+    const download = async () => {
+      named = pattern;
+      const id = await start(named?.name || file.name).catch(e => {
+        // A name the browser won't take must not cost the picture.
+        if (!/filename/i.test(e)) throw e;
+        if (named) {
+          named = null;
+          return start(file.name).catch(retryDefault);
+        }
+        return retryDefault(e);
+      });
+      let item;
+      for (let i = 0; i < 600; i++) {
+        [item] = await chrome.downloads.search({ id });
+        if (!item || item.state !== 'in_progress') break;
+        await sleep(50);
       }
-      return retryDefault(e);
-    });
+      if (item?.state !== 'complete' || item.fileSize !== file.bytes) throw new Error(item?.error || 'incomplete');
+      return item;
+    };
     // Compute the fingerprint while the download runs, so saving is not delayed.
     const fpJob = isPrivate ? null : fingerprint(file);
-    let item;
-    for (let i = 0; i < 600; i++) {
-      [item] = await chrome.downloads.search({ id });
-      if (!item || item.state !== 'in_progress') break;
-      await sleep(50);
-    }
-    if (item?.state !== 'complete' || item.fileSize !== file.bytes) throw new Error(item?.error || 'incomplete');
+    const item = await download().catch(e => {
+      // Nor must a folder the browser or the disk won't take, such as one with a file in its place.
+      if (place === DEFAULT_FOLDER || !/filename|FILE_/i.test(e)) throw e;
+      moved = `Couldn’t save in ${place}, so this is in Saved Images.`;
+      place = DEFAULT_FOLDER;
+      return download();
+    });
+    const { id } = item;
     const savedName = item.filename.split(/[\\/]/).pop();
     const fp = await fpJob, dup = fp && await findEarlier(fp, item.filename);
     const small = !file.screenshot && Math.max(file.w, file.h) < 400;
-    await toast(tabId, { tone: 'good', title: file.screenshot ? 'Screenshot saved' : 'Saved', thumb: file.thumb,
+    await toast(tabId, { tone: 'good', title: (file.screenshot ? 'Screenshot saved' : 'Saved') + (place === DEFAULT_FOLDER ? '' : ` to ${place}`), thumb: file.thumb,
       detail: `${savedName} · ${file.w} × ${file.h}${file.animated ? ' · kept animated' : ''}${file.cut ? ' · cut from a sheet of icons' : ''}${small ? '. Small preview: open the picture and save it there for a bigger one.' : ''}`,
-      note: [file.fallback, dup?.match && formatDuplicateNotice(dup.match)].filter(Boolean).join(' '),
+      note: [moved, file.fallback, dup?.match && formatDuplicateNotice(dup.match)].filter(Boolean).join(' '),
       actions: [{ label: 'Undo', undo: id }, { label: file.animated ? 'Copy still' : 'Copy', copy: source }] });
     if (dup?.fp) {
       const gone = new Set(dup.goneIds);
@@ -539,6 +572,6 @@ async function undo(tabId, id, incognito) {
     await toast(tabId, { tone: 'good', title: 'Deleted', detail: item.filename.split(/[\\/]/).pop() });
   } catch (e) {
     console.warn('PointSave undo:', e);
-    await toast(tabId, { tone: 'bad', title: "Couldn't delete it", detail: 'The picture is still in your Saved Images folder, unless you moved it.' });
+    await toast(tabId, { tone: 'bad', title: "Couldn't delete it", detail: 'The picture is still where it was saved, unless you moved it.' });
   }
 }
