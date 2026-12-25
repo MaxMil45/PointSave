@@ -31,3 +31,57 @@
   });
   show();
 })();
+
+(async () => {
+  const list = document.getElementById('folderList'), box = document.getElementById('newFolder'), status = document.getElementById('folderStatus');
+  const read = async () => readFolders(await chrome.storage.local.get(['saveFolders', 'saveFolder']));
+  async function show() {
+    const { own, chosen } = await read(), names = [DEFAULT_FOLDER, ...own];
+    // Keep the keyboard where it was when the list is drawn again.
+    const at = list.contains(document.activeElement) && document.activeElement.type === 'radio' ? document.activeElement.value : null;
+    list.replaceChildren(list.querySelector('legend'), ...names.map(name => {
+      const row = document.createElement('div'), label = document.createElement('label'), radio = document.createElement('input');
+      row.className = 'choice';
+      radio.type = 'radio'; radio.name = 'saveFolder'; radio.value = name;
+      radio.checked = name === (chosen || DEFAULT_FOLDER);
+      radio.onchange = () => chrome.storage.local.set({ saveFolder: name });
+      label.append(radio, ` ${name}`);
+      row.append(label);
+      if (name !== DEFAULT_FOLDER) {
+        const button = document.createElement('button');
+        button.type = 'button'; button.textContent = 'Remove';
+        button.setAttribute('aria-label', `Remove ${name}`);
+        button.onclick = () => remove(name);
+        row.append(button);
+      }
+      return row;
+    }));
+    if (at) [...list.querySelectorAll('input')].find(r => r.value === at)?.focus();
+  }
+  async function remove(name) {
+    const { own, chosen } = await read();
+    await chrome.storage.local.set({ saveFolders: own.filter(f => f !== name), ...chosen === name ? { saveFolder: DEFAULT_FOLDER } : {} });
+    status.textContent = `${name} removed from this list.${chosen === name ? ' Pictures now go to Saved Images.' : ''}`;
+    box.focus();
+  }
+  document.getElementById('addFolder').onsubmit = async event => {
+    event.preventDefault();
+    const typed = box.value.trim(), name = cleanFolder(typed), { own } = await read();
+    const same = [DEFAULT_FOLDER, ...own].find(f => sameFolder(f, name));
+    const problem = !typed ? 'Type a folder name first.'
+      : /[\\/:]/.test(typed) ? 'Use one name, without \\ / or :. Folders can only be inside Downloads.'
+      : !name ? 'Windows or the browser won’t take that name. Try another.'
+      : same ? `${same} is already in the list.`
+      : own.length >= MAX_FOLDERS ? `You can have ${MAX_FOLDERS} folders of your own. Remove one first.` : '';
+    box.setAttribute('aria-invalid', String(!!problem));
+    box.focus();
+    if (problem) { status.textContent = problem; return; }
+    await chrome.storage.local.set({ saveFolders: [...own, name] });
+    box.value = '';
+    status.textContent = name === typed ? `${name} added.` : `Added as ${name}, so that it works as a folder name.`;
+  };
+  chrome.storage.onChanged.addListener(changes => { if (changes.saveFolders || changes.saveFolder) show(); });
+  await show();
+  // The list is drawn after the page loads, so go to the section again.
+  if (location.hash === '#folders') document.getElementById('folders').scrollIntoView();
+})();

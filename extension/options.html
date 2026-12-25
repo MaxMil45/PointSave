@@ -1,13 +1,16 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>PointSave file names</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>PointSave files and folders</title>
 <link rel="icon" href="icons/32.png">
 <style>
 :root{color-scheme:light dark}body{max-width:560px;margin:0 auto;padding:32px 20px;font:16px/1.5 "Segoe UI",sans-serif;overflow-wrap:break-word}
-h1{font-size:24px;line-height:1.25;margin:0 0 16px}p{margin:0 0 12px}label{display:block}ul{margin:0 0 12px;padding-left:22px}li{margin:0 0 4px}
+h1{font-size:24px;line-height:1.25;margin:0 0 16px}h2{font-size:19px;margin:0 0 10px}section{margin:28px 0 0;padding:20px 0 0;border-top:1px solid #8885}p{margin:0 0 12px}label{display:block}ul{margin:0 0 12px;padding-left:22px}li{margin:0 0 4px}
 input[type=text]{box-sizing:border-box;width:100%;margin:4px 0 8px;padding:8px 10px;font:inherit}
 button{padding:5px 10px;font:inherit;font-size:14px;cursor:pointer}.parts{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}
-.example{margin:0 0 16px;padding:10px 14px;border:1px solid #8886;border-radius:8px}.example output{display:block;font-weight:600}.small{opacity:.8;font-size:14px}
+.example{margin:0 0 16px;padding:10px 14px;border:1px solid #8886;border-radius:8px}.example output{display:block;font-weight:600}.add{display:flex;gap:8px;align-items:center;margin:4px 0 8px}.add input[type=text]{flex:1;min-width:0;margin:0}.add button{padding:8px 14px}
+fieldset{margin:0 0 16px;padding:0;border:0}legend{padding:0;font-weight:600}.choice{display:flex;align-items:center;gap:10px;margin:6px 0}.choice label{flex:1;min-width:0;overflow-wrap:anywhere}
+#folderStatus{min-height:1.5em}.small{opacity:.8;font-size:14px}
 </style>
-<h1>File names</h1>
+<h1>Files and folders</h1>
+<h2>File names</h2>
 <p><label><input type="checkbox" id="naming"> Build file names from a pattern</label></p>
 <label for="pattern">Pattern</label>
 <input type="text" id="pattern" maxlength="200" spellcheck="false" autocomplete="off" aria-describedby="help">
@@ -31,5 +34,21 @@ button{padding:5px 10px;font:inherit;font-size:14px;cursor:pointer}.parts{displa
 <li>Private windows always use the usual names.</li>
 <li>A website or page title in a file name also shows in your browser’s list of downloads.</li>
 </ul>
+<section id="folders" aria-labelledby="foldersTitle">
+<h2 id="foldersTitle">Folders</h2>
+<p>Browsers only let extensions save inside your Downloads folder, so these are folders in there. A new one is made the first time you save to it.</p>
+<fieldset id="folderList"><legend>Save pictures to</legend></fieldset>
+<form id="addFolder">
+<label for="newFolder">Add a folder</label>
+<div class="add"><input type="text" id="newFolder" maxlength="200" spellcheck="false" autocomplete="off" aria-describedby="folderStatus folderHelp"><button type="submit">Add</button></div>
+</form>
+<p id="folderStatus" role="status"></p>
+<ul class="small" id="folderHelp">
+<li>With a folder of your own, the right-click menu also shows “Save to” for each one. The folder you use last stays chosen, for the shortcuts too.</li>
+<li>If a folder can’t be used, the picture goes to Saved Images and the message says so.</li>
+<li>Removing a folder here leaves the folder and its pictures on your computer.</li>
+<li>Private windows can use your folders, but a folder picked there isn’t remembered.</li>
+</ul>
+</section>
 <script src="names.js"></script>
 <script src="options.js"></script></html>

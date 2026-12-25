@@ -7,6 +7,15 @@
   const sites = document.getElementById('folders');
   sites.checked = folders === true;
   sites.onchange = () => chrome.storage.local.set({ folders: sites.checked });
+  const saveTo = document.getElementById('saveTo');
+  const listFolders = async () => {
+    const { own, chosen } = readFolders(await chrome.storage.local.get(['saveFolders', 'saveFolder']));
+    saveTo.replaceChildren(...[DEFAULT_FOLDER, ...own].map(name => new Option(name, name)));
+    saveTo.value = chosen || DEFAULT_FOLDER;
+  };
+  await listFolders();
+  saveTo.onchange = () => chrome.storage.local.set({ saveFolder: saveTo.value });
+  document.getElementById('ownFolders').onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL('options.html#folders') });
   const dup = document.getElementById('duplicates');
   dup.checked = !!duplicates;
   dup.onchange = () => chrome.storage.local.set({ duplicates: dup.checked });
@@ -85,6 +94,7 @@
     if (changes.agreed) show();
     if (changes.format) for (const r of document.querySelectorAll('[name=format]')) r.checked = r.value === (changes.format.newValue || 'png');
     if (changes.folders) sites.checked = changes.folders.newValue === true;
+    if (changes.saveFolder || changes.saveFolders) listFolders();
     if (changes.duplicates) dup.checked = changes.duplicates.newValue !== false;
   });
   await show();

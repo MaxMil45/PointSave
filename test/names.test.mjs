@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const read = name => fs.readFileSync(new URL(`../extension/${name}`, import.meta.url), 'utf8');
-const { makeName, clockParts, counterText, defaultFileName, cleanCoverName } = new Function(read('names.js') + '; return { makeName, clockParts, counterText, defaultFileName, cleanCoverName };')();
+const { makeName, clockParts, counterText, defaultFileName, cleanCoverName, cleanFolder, readFolders } = new Function(read('names.js') + '; return { makeName, clockParts, counterText, defaultFileName, cleanCoverName, cleanFolder, readFolders };')();
 
 const values = { site: 'example.com', title: 'Red fox', name: 'IMG_2041', description: 'A fox', date: '2026-12-25', time: '09-05-07', counter: '007' };
 const stem = (pattern, more = {}, prefix) => makeName(pattern, { ...values, ...more }, prefix).stem;
@@ -131,4 +131,33 @@ test('cleanCoverName always returns one safe .png component and falls back when 
   const long = cleanCoverName('\u{1F98A}'.repeat(100));
   assert.ok(long.endsWith('.png'));
   assertSafe(long.replace(/\.png$/, ''));
+});
+
+test('a folder name is one safe folder, or refused', () => {
+  for (const [raw, want] of [
+    ['Trips', 'Trips'], ['  Trips 2026  ', 'Trips 2026'], ['Work. .', 'Work'], ['.hidden', 'hidden'], ['Rock & Roll', 'Rock & Roll'],
+    ['a\u0000b\u202Ec', 'a bc'], ['100% <new>*', '100 new'], ['Été 日本', 'Été 日本'], ['_work_', '_work_'], ['console', 'console'],
+    ['..', ''], ['...', ''], ['. .', ''], ['', ''], ['   ', ''], ['../up', ''], ['a/b', ''], ['a\\b', ''], ['C:', ''], ['C:\\Windows', ''], ['/etc', ''], ['\\\\server\\share', ''], ['D:notes', ''],
+    ['con', ''], ['NUL.txt', ''], ['com1', ''], ['LPT9 .x', ''], ['com¹', ''], ['CON.', ''], ['.con', ''], ['*?', ''],
+    ['a.lnk', ''], ['a.LOCAL', ''], ['desktop.ini', ''], ['x.{645FF040-5081-101B-9F08-00AA002F954E}', ''],
+    [undefined, ''], [null, ''], [42, ''], [{}, '']
+  ]) {
+    const got = cleanFolder(raw);
+    assert.equal(got, want, JSON.stringify(raw));
+    if (got) { assertSafe(got); assert.equal(cleanFolder(got), got); }
+  }
+  for (const raw of ['x'.repeat(500), '\u{1F98A}'.repeat(100), 'a'.repeat(39) + ' . b', '日'.repeat(90)]) {
+    const got = cleanFolder(raw);
+    assert.ok(got && got.length <= 40 && Buffer.byteLength(got) <= 120, got);
+    assertSafe(got);
+    assert.equal(cleanFolder(got), got);
+  }
+});
+
+test('stored folders are checked again before use', () => {
+  assert.deepEqual(readFolders({}), { own: [], chosen: 'Saved Images' });
+  assert.deepEqual(readFolders({ saveFolders: ['Trips', 'Work'], saveFolder: 'Work' }), { own: ['Trips', 'Work'], chosen: 'Work' });
+  assert.deepEqual(readFolders({ saveFolders: ['Trips', '../up', 'trips', 'saved images', 7, 'a.', 'C:'], saveFolder: '../up' }), { own: ['Trips'], chosen: '' });
+  assert.deepEqual(readFolders({ saveFolders: 'Trips', saveFolder: 'Trips' }), { own: [], chosen: '' });
+  assert.equal(readFolders({ saveFolders: Array.from({ length: 20 }, (_, i) => 'f' + i) }).own.length, 8);
 });

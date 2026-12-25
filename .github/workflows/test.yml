@@ -31,6 +31,8 @@ jobs:
         run: node test/larger.test.mjs
       - name: Perceptual fingerprint and saved-picture memory
         run: node test/fingerprint.test.mjs
+      - name: Release zip builds
+        run: node --test scripts/build-zip.test.mjs
 
   browser:
     name: Test pages in ${{ matrix.browser }}

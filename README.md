@@ -39,7 +39,9 @@ Press **Alt+Shift+S** to cover names, faces or account numbers before a picture 
 
 Click the PointSave icon for **Recent saves**. Choose **Show in folder** to find a file. You can also change either shortcut, change the file type, manage repeat alerts or turn PointSave off.
 
-Turn on **A folder per website** to save in a folder named after the top page’s hostname, such as `Saved Images\example.com\`. This leaves the site name in the file path and the browser’s download record. It’s off by default. Pages without a hostname and incognito saves always use the plain folder.
+Pictures go to `Downloads\Saved Images`. To use other folders, press **Folders…** in the popup and add up to eight names. Browsers only let extensions save inside Downloads, so each one is a folder in there. Then choose one under **Save to** in the popup, or right-click a picture and choose **PointSave > Save to** that folder. The folder you use last stays chosen, for the shortcuts too. If a folder can't be used, the picture goes to Saved Images and the message says so. A folder picked in a private window isn't remembered.
+
+Turn on **A folder per website** to save in a folder named after the top page’s hostname, such as `Saved Images\example.com\`, inside whichever folder you chose. This leaves the site name in the file path and the browser’s download record. It’s off by default. Pages without a hostname and incognito saves never get a website folder.
 
 To choose your own file names, open **File names…** in the popup and turn on the pattern. It can use the website, page title, original name, description, date, time and a counter, and shows an example as you type. It's off by default. Private windows always use the usual names.
 

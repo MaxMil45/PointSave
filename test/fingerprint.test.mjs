@@ -147,21 +147,21 @@ test('cap drops oldest entries and undo removal drops only the target id', () =>
 });
 
 // Loads background.js in an isolated VM with stubbed chrome.* APIs to test store() and undo() end-to-end.
-function loadBackground({ fpForUrl, downloadState = () => 'complete', rejected = new Set() } = {}) {
+function loadBackground({ fpForUrl, downloadState = () => 'complete', rejected = new Set(), blocked = [] } = {}) {
   const storage = {};
   const downloads = new Map();
   let nextDl = 1;
-  const toasts = [], listeners = [];
+  const toasts = [], listeners = [], menu = [], clicks = [], changes = [], installs = [];
   const chrome = {
     runtime: {
       id: 'ext-id',
       lastError: null,
       getURL: f => `chrome-extension://ext-id/${f}`,
-      onInstalled: { addListener() {} },
+      onInstalled: { addListener: fn => installs.push(fn) },
       onMessage: { addListener: fn => listeners.push(fn) },
       sendMessage: async m => m.to === 'offscreen' && m.op === 'fingerprint' ? fpForUrl(m.url) : null
     },
-    contextMenus: { removeAll: async () => {}, create() {}, onClicked: { addListener() {} } },
+    contextMenus: { removeAll: async () => { menu.length = 0; }, create(item, done) { menu.push({ ...item }); setTimeout(done, 1); }, onClicked: { addListener: fn => clicks.push(fn) } },
     commands: { onCommand: { addListener() {} } },
     declarativeNetRequest: { getSessionRules: async () => [], updateSessionRules: async () => {} },
     offscreen: { hasDocument: async () => true, createDocument: async () => {} },
@@ -177,10 +177,11 @@ function loadBackground({ fpForUrl, downloadState = () => 'complete', rejected =
       }
     },
     storage: {
-      onChanged: { addListener() {} },
+      onChanged: { addListener: fn => changes.push(fn) },
       local: {
         get: async keys => {
           if (typeof keys === 'string') return { [keys]: storage[keys] };
+          if (Array.isArray(keys)) return Object.fromEntries(keys.filter(k => k in storage).map(k => [k, structuredClone(storage[k])]));
           const out = {};
           for (const [k, def] of Object.entries(keys)) out[k] = k in storage ? structuredClone(storage[k]) : structuredClone(def);
           return out;
@@ -195,8 +196,8 @@ function loadBackground({ fpForUrl, downloadState = () => 'complete', rejected =
         if (state === 'USER_CANCELED') throw new Error('USER_CANCELED');
         const id = nextDl++;
         if (rejected.has(filename)) throw new Error('Invalid filename');
-        const base = filename.split('/').slice(1).join('\\');
-        downloads.set(id, { id, url, filename: `C:\\Downloads\\Saved Images\\${base}`, state, fileSize: 1234, exists: true, byExtensionId: 'ext-id', endTime: new Date().toISOString() });
+        const stopped = blocked.some(b => filename.startsWith(b + '/'));
+        downloads.set(id, { id, url, filename: `C:\\Downloads\\${filename.replaceAll('/', '\\')}`, state: stopped ? 'interrupted' : state, error: stopped ? 'FILE_FAILED' : undefined, fileSize: 1234, exists: true, byExtensionId: 'ext-id', endTime: new Date().toISOString() });
         return id;
       },
       search: async ({ id }) => downloads.has(id) ? [{ ...downloads.get(id) }] : [],
@@ -209,7 +210,7 @@ function loadBackground({ fpForUrl, downloadState = () => 'complete', rejected =
     importScripts: (...files) => { for (const f of files) vm.runInContext(readExt(f), ctx); }
   });
   vm.runInContext(readExt('background.js'), ctx);
-  return { ctx, storage, downloads, toasts, listeners };
+  return { ctx, storage, downloads, toasts, listeners, menu, clicks, changes, installs };
 }
 
 test('right-click labels follow the chosen format', () => {
@@ -261,8 +262,8 @@ test('website folders use a safe hostname only and never apply in private tabs',
   ]) assert.equal(ctx.siteFolder(page), folder, page);
 
   const file = { url: 'blob:1', name: 'fox.png', bytes: 1234, w: 160, h: 120 };
-  const first = await ctx.store(1, file, false, 'one.example');
-  const second = await ctx.store(2, file, false, 'two.example');
+  const first = await ctx.store(1, file, false, { site: 'one.example' });
+  const second = await ctx.store(2, file, false, { site: 'two.example' });
   assert.ok(first.path.endsWith('one.example\\fox.png'));
   assert.ok(second.path.endsWith('two.example\\fox.png'));
   assert.equal(second.duplicate.name, 'fox.png');
@@ -271,7 +272,7 @@ test('website folders use a safe hostname only and never apply in private tabs',
   await ctx.undo(2, storage.savedPictures[1].id, false);
   assert.equal(downloads.size, 1);
   assert.equal(storage.savedPictures.length, 1);
-  const privateSave = await ctx.store(99, file, true, 'private.example');
+  const privateSave = await ctx.store(99, file, true, { site: 'private.example' });
   assert.ok(privateSave.path.endsWith('Saved Images\\fox.png'));
   assert.equal(storage.savedPictures.length, 1);
 });
@@ -441,7 +442,7 @@ test('cover dialog previews the name, cleans returned names, and stores no name 
   });
 
   // Opening previews the next counter without incrementing it.
-  await ctx.toast(tab.id, { actions: [{ crop: file, covering: true, label: 'Cover details', folder: 'example.com' }] });
+  await ctx.toast(tab.id, { actions: [{ crop: file, covering: true, label: 'Cover details', folder: { base: 'Saved Images', site: 'example.com' } }] });
   const opened = await send(offers.get(tab.id)[0].token, { op: 'openCrop' });
   assert.equal(opened.fileStem, 'Secret page title 005');
   assert.equal(opened.fileExt, '.png');
@@ -455,14 +456,14 @@ test('cover dialog previews the name, cleans returned names, and stores no name 
   assert.equal(storage.savedPictures[0].name, '');
 
   // Empty name falls back to Covered image.png.
-  await ctx.toast(tab.id, { actions: [{ crop: file, covering: true, label: 'Cover details', folder: 'example.com' }] });
+  await ctx.toast(tab.id, { actions: [{ crop: file, covering: true, label: 'Cover details', folder: { base: 'Saved Images', site: 'example.com' } }] });
   const opened2 = await send(offers.get(tab.id)[0].token, { op: 'openCrop' });
   await send(opened2.token, { op: 'saveCrop', name: '   ', nameEdited: true });
   assert.equal(downloads.get(2).filename, 'C:\\Downloads\\Saved Images\\example.com\\Covered image.png');
   assert.equal(storage.savedPictures[1].name, '');
 
   // Unedited name keeps the pattern and increments the counter once, still storing no name in savedPictures.
-  await ctx.toast(tab.id, { actions: [{ crop: file, covering: true, label: 'Cover details', folder: 'example.com' }] });
+  await ctx.toast(tab.id, { actions: [{ crop: file, covering: true, label: 'Cover details', folder: { base: 'Saved Images', site: 'example.com' } }] });
   const opened3 = await send(offers.get(tab.id)[0].token, { op: 'openCrop' });
   await send(opened3.token, { op: 'saveCrop', name: opened3.fileStem, nameEdited: false });
   assert.equal(downloads.get(3).filename, 'C:\\Downloads\\Saved Images\\example.com\\Secret page title 005.png');
@@ -470,7 +471,7 @@ test('cover dialog previews the name, cleans returned names, and stores no name 
   assert.equal(storage.savedPictures[2].name, '');
 
   // Copy then Save keeps the cleaned name and blanks savedPictures.
-  await ctx.toast(tab.id, { actions: [{ crop: file, covering: true, label: 'Cover details', folder: 'example.com' }] });
+  await ctx.toast(tab.id, { actions: [{ crop: file, covering: true, label: 'Cover details', folder: { base: 'Saved Images', site: 'example.com' } }] });
   const opened4 = await send(offers.get(tab.id)[0].token, { op: 'openCrop' });
   const copied = await send(opened4.token, { op: 'copyCrop', name: 'clock$', nameEdited: true });
   assert.ok(copied.done);
@@ -482,10 +483,97 @@ test('cover dialog previews the name, cleans returned names, and stores no name 
   // Screenshot crop with cover boxes also blanks savedPictures.
   const shotFile = { url: 'blob:1', name: 'Screenshot Test.png', bytes: 1234, w: 300, h: 200, screenshot: true, parts };
   storage.naming = false;
-  await ctx.toast(tab.id, { actions: [{ crop: shotFile, covering: false, label: 'Crop', folder: '' }] });
+  await ctx.toast(tab.id, { actions: [{ crop: shotFile, covering: false, label: 'Crop', folder: { base: 'Saved Images', site: '' } }] });
   const opened5 = await send(offers.get(tab.id)[0].token, { op: 'openCrop' });
   assert.equal(opened5.fileStem, 'Screenshot Test');
   await send(opened5.token, { op: 'saveCrop', name: 'Screenshot Test', nameEdited: false });
   assert.equal(downloads.get(5).filename, 'C:\\Downloads\\Saved Images\\Screenshot Test.png');
   assert.equal(storage.savedPictures[4].name, '');
+});
+
+const inDownloads = r => r.path.replace('C:\\Downloads\\', '');
+
+test('a chosen folder holds the save, with the website folder inside it', async () => {
+  const { ctx, toasts } = loadBackground({ fpForUrl: () => null });
+  assert.equal(inDownloads(await ctx.store(1, picture(), false)), 'Saved Images\\A fox.png');
+  assert.equal(toasts.at(-1).title, 'Saved');
+  assert.equal(inDownloads(await ctx.store(1, picture(), false, { base: 'Trips' })), 'Trips\\A fox.png');
+  assert.equal(toasts.at(-1).title, 'Saved to Trips');
+  assert.equal(inDownloads(await ctx.store(1, { ...picture(), screenshot: true }, false, { base: 'Trips', site: 'example.com' })), 'Trips\\example.com\\A fox.png');
+  assert.equal(toasts.at(-1).title, 'Screenshot saved to Trips');
+  // A private window keeps the folder the person chose, but never the website.
+  assert.equal(inDownloads(await ctx.store(99, picture(), true, { base: 'Trips', site: 'example.com' })), 'Trips\\A fox.png');
+});
+
+test('a folder that cannot be used never costs the picture', async () => {
+  for (const base of ['', '..', '../up', 'C:', 'nul', 'Trips.', 'a/b', 7, null]) {
+    const { ctx, toasts } = loadBackground({ fpForUrl: () => null });
+    assert.equal(inDownloads(await ctx.store(1, picture(), false, { base, site: 'example.com' })), 'Saved Images\\example.com\\A fox.png');
+    assert.equal(toasts.at(-1).title, 'Saved');
+    assert.match(toasts.at(-1).note, /folder.*Saved Images/);
+  }
+  // The browser refuses every name in it.
+  const refuses = loadBackground({ fpForUrl: () => null, rejected: new Set(['Trips/fox 001.png', 'Trips/A fox.png', 'Trips/image.png']) });
+  Object.assign(refuses.storage, { naming: true, namePattern: 'fox {counter}' });
+  assert.equal(inDownloads(await refuses.ctx.store(1, picture(), false, { base: 'Trips' })), 'Saved Images\\fox 001.png');
+  assert.match(refuses.toasts.at(-1).note, /Trips.*Saved Images/);
+  // The disk refuses it, for example because a file has that name.
+  const blocked = loadBackground({ fpForUrl: () => null, blocked: ['Trips'] });
+  assert.equal(inDownloads(await blocked.ctx.store(1, picture(), false, { base: 'Trips' })), 'Saved Images\\A fox.png');
+  assert.match(blocked.toasts.at(-1).note, /Trips.*Saved Images/);
+  // Cancelling is a choice, so it isn't tried again.
+  const cancelled = loadBackground({ fpForUrl: () => null, downloadState: () => 'USER_CANCELED' });
+  assert.equal((await cancelled.ctx.store(1, picture(), false, { base: 'Trips' })).status, 'error');
+  assert.equal(cancelled.downloads.size, 0);
+  // Saved Images itself failing is still reported.
+  const all = loadBackground({ fpForUrl: () => null, blocked: ['Trips', 'Saved Images'] });
+  assert.equal((await all.ctx.store(1, picture(), false, { base: 'Trips' })).status, 'error');
+  assert.equal(all.toasts.at(-1).tone, 'bad');
+});
+
+test('the repeat check works across folders and keeps no folder name', async () => {
+  const fingerprint = fp.fingerprintFromRgba(makeScene(12), 160, 120);
+  const { ctx, storage } = loadBackground({ fpForUrl: () => fingerprint });
+  await ctx.store(1, picture(), false);
+  const again = await ctx.store(1, picture(), false, { base: 'Trips' });
+  assert.equal(again.duplicate.name, 'A fox.png');
+  assert.doesNotMatch(JSON.stringify(storage.savedPictures), /Trips/);
+});
+
+test('the right-click menu gains folders only for people who add some', async () => {
+  const { ctx, storage, menu, clicks, changes, installs } = loadBackground();
+  ctx.onInstalled = async () => {};
+  await installs[0]({ reason: 'update' });
+  assert.deepEqual(menu.map(m => m.title), ['Save image as PNG']);
+  assert.deepEqual(Object.keys(storage), []);
+  const change = async values => {
+    Object.assign(storage, values);
+    for (const fn of changes) fn(Object.fromEntries(Object.entries(values).map(([k, newValue]) => [k, { newValue }])), 'local');
+  };
+  // Two changes at once must not mix two menus.
+  change({ saveFolders: ['Trips'] }); change({ saveFolders: ['Trips', 'Rock & Roll', '../up'] }); change({ format: 'jpg' });
+  await new Promise(r => setTimeout(r, 200));
+  assert.deepEqual(menu.map(m => m.title), ['Save image as JPG', 'Save to Saved Images', 'Save to Trips', 'Save to Rock && Roll']);
+  const calls = [];
+  ctx.saveFromTab = (...args) => calls.push(args);
+  const tab = { id: 1 };
+  clicks[0]({ menuItemId: menu[3].id }, tab);
+  clicks[0]({ menuItemId: 'save' }, tab);
+  assert.deepEqual(calls.map(c => c[4]), ['Rock & Roll', undefined]);
+});
+
+test('a pick at saving time is remembered, except from a private window', async () => {
+  const { ctx, storage } = loadBackground();
+  const own = { saveFolders: ['Trips', 'Work'] };
+  Object.assign(storage, own);
+  assert.equal(await ctx.pickFolder(undefined, false), 'Saved Images');
+  assert.equal(storage.saveFolder, undefined);
+  assert.equal(await ctx.pickFolder('Trips', false), 'Trips');
+  assert.equal(await ctx.pickFolder(undefined, false), 'Trips');
+  assert.equal(await ctx.pickFolder('Work', true), 'Work');
+  assert.equal(await ctx.pickFolder(undefined, true), 'Trips');
+  // A stored name that can't be used is reported once, then dropped.
+  storage.saveFolder = '../up';
+  assert.equal(await ctx.pickFolder(undefined, false), '');
+  assert.equal(await ctx.pickFolder(undefined, false), 'Saved Images');
 });

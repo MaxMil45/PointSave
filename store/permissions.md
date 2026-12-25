@@ -15,7 +15,7 @@ Use the statement in [listing.md](listing.md#single-purpose-statement-both-store
 ### downloads
 
 ```text
-PointSave uses downloads to save the chosen picture into a "Saved Images" folder without a Save As box, to check that the whole file arrived, to check whether a previously saved file is known to be gone before noting a repeat, to show up to three recent normal-window saves by name and time in the popup, to reveal one in its folder, to open the Downloads folder, and to delete a picture it has just saved when the user presses Undo. It only looks up downloads it started itself.
+PointSave uses downloads to save the chosen picture into a "Saved Images" folder, or another folder the user named inside Downloads, without a Save As box, to check that the whole file arrived, to check whether a previously saved file is known to be gone before noting a repeat, to show up to three recent normal-window saves by name and time in the popup, to reveal one in its folder, to open the Downloads folder, and to delete a picture it has just saved when the user presses Undo. It only looks up downloads it started itself.
 ```
 
 ### offscreen
@@ -33,7 +33,7 @@ Runs the extension's own packaged script in the tab. When the user saves or copi
 ### storage
 
 ```text
-Stores locally (never synced) whether the user has agreed to turn the extension on, that the page asking for it has been shown, the file type (PNG, original, JPG or WebP), whether to use website folders, the file name pattern, whether it is on and its counter, whether repeat alerts are on, and (while on) a capped list of up to 500 visual fingerprints with file name (left out for covered saves, default names from the page title, edited dialog names, or patterns using the website, page title or original name), date and download number for pictures saved in normal windows. The list contains no page addresses or private saves, and the user can clear the list with "Forget these" in the popup.
+Stores locally (never synced) whether the user has agreed to turn the extension on, that the page asking for it has been shown, the file type (PNG, original, JPG or WebP), the user's own folder names and the chosen one, whether to use website folders, the file name pattern, whether it is on and its counter, whether repeat alerts are on, and (while on) a capped list of up to 500 visual fingerprints with file name (left out for covered saves, default names from the page title, edited dialog names, or patterns using the website, page title or original name), date and download number for pictures saved in normal windows. The list contains no page addresses or private saves, and the user can clear the list with "Forget these" in the popup.
 ```
 
 ### contextMenus
@@ -61,7 +61,7 @@ The user can point at a picture on any website, including inside frames from oth
 | `downloads` | `background.js` (`downloads.download`, `downloads.search`, and for Undo `downloads.removeFile` and `downloads.erase`); `popup.js` (`search`, `onChanged`, `onErased`, `show`, `showDefaultFolder`) |
 | `offscreen` | `background.js` 25–26 (`hasDocument`, `createDocument`). The page needs `document`, `Image`, `URL.createObjectURL` and a worker: `offscreen.js` 9, 48–49, 204, 212 |
 | `scripting` | `background.js` 16–19, 75–76, 110–112 and `consent.js` 17 (`executeScript`); `consent.js` 9–11 (registers and unregisters the content script) |
-| `storage` | `background.js` (format, website folders, name pattern and counter, repeat alerts, saved-picture fingerprints); `consent.js` (agreement); `popup.js` (format, website folders, repeat alerts, Forget these, agreement); `options.js` (name pattern and counter); `welcome.js` (agreement); `content.js` (agreement) |
+| `storage` | `background.js` (format, own folders and the chosen one, website folders, name pattern and counter, repeat alerts, saved-picture fingerprints); `consent.js` (agreement); `popup.js` (format, chosen folder, website folders, repeat alerts, Forget these, agreement); `options.js` (name pattern and counter, own folders and the chosen one); `welcome.js` (agreement); `content.js` (agreement) |
 | `contextMenus` | `background.js` 6–7 and 11 |
 | `declarativeNetRequestWithHostAccess` | `background.js` 41–42 (clears leftover rules), 48–53 (adds and removes the Referer rule) |
 | `host_permissions: <all_urls>` | `manifest.json` 9. Used by `consent.js` 2 and 10 (the content script's pages), 16–17 (finding and injecting open tabs), `background.js` 33 (`captureVisibleTab`), 148–149 (tab title and address), and `offscreen.js` 39 (fetching the files) |
@@ -98,9 +98,10 @@ Manifest V3 requires all logic to be in the package. Fetching things such as ima
 | Clipboard | The copy shortcut and copy buttons write a PNG. Copying alone makes no download or saved-picture entry. Animations copy as a still. There is no clipboard read or extra permission | `content.js`, `background.js`, `offscreen.js` |
 | The finished download | Its name, size and state are read back, to report the result | `background.js` 219–229 |
 | File name | From the picture's description or the page title. With the optional name pattern on, from the parts the user chose: the top page's hostname and title, the file name in the picture's address, the description, date, time and a counter. Private windows ignore the pattern | `offscreen.js`, `names.js`, `background.js` |
-| Website folders | Off by default. When on, the top page’s hostname becomes part of the file path and download record. Incognito saves and pages without a hostname use the plain folder | `background.js` |
+| Own folders | None at first. Names the user types become folders inside Downloads and appear in the file path and download record. A folder picked in a private window isn't remembered | `options.js`, `popup.js`, `background.js` |
+| Website folders | Off by default. When on, the top page’s hostname becomes part of the file path and download record. Incognito saves and pages without a hostname never get one | `background.js` |
 | Unconfirmed pictures | Up to three previews from the current search. Only a user choice saves or copies one | `offscreen.js`, `background.js`, `content.js` |
-| File type, website folder, name pattern and repeat-alert settings, and the name counter | Stored locally with `chrome.storage.local`. Private saves add nothing | `popup.js`, `options.js`, `background.js` |
+| File type, own folders and the chosen one, website folder, name pattern and repeat-alert settings, and the name counter | Stored locally with `chrome.storage.local`. Private saves add nothing | `popup.js`, `options.js`, `background.js` |
 | Saved-picture memory | When repeat alerts are on, stores a visual fingerprint, file name, date and download number locally in `chrome.storage.local` for up to 500 saves from normal windows (oldest dropped). The file name is left out for covered saves, when the default name came from the page title, if the user edited the name in the cover or crop dialog, or if the name pattern used the website, page title or original name. No page addresses, never synced, nothing from incognito windows. Cleared by "Forget these" in the popup or removed on Undo | `fingerprint.js`, `offscreen.js`, `background.js`, `popup.js` |
 | Whether the user agreed, and was asked | Stored with `chrome.storage.local` | `consent.js` 39, 44 and 46 |
 
@@ -189,7 +190,7 @@ It must be `<all_urls>`, or `activeTab` has to be added for the snapshot. Stores
 | `downloads` | Yes: "Manage your downloads" | A download link cannot promise no Save As box, the "Saved Images" folder or a check that the file arrived |
 | `offscreen` | None listed | The service worker has no `URL.createObjectURL` ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/URL/createObjectURL_static), checked 23 December 2026) and cannot decode SVG through `Image` |
 | `scripting` | None listed | Cannot call into frames as written, register the content script after the user agrees, or add it to tabs already open |
-| `storage` | None listed | The record of the agreement, the file type, website folder and repeat-alert settings, and the local saved-picture fingerprints. The service worker and the content script both read the agreement, and neither can use the extension's `localStorage` |
+| `storage` | None listed | The record of the agreement, the file type, own folder, website folder and repeat-alert settings, and the local saved-picture fingerprints. The service worker and the content script both read the agreement, and neither can use the extension's `localStorage` |
 | `contextMenus` | None listed | The right-click item |
 | `declarativeNetRequestWithHostAccess` | None listed | Sites that check the Referer refuse the file. The retry from inside the page (`background.js` 195–201) is bound by the site's cross-origin rules, so it does not cover them all. How many sites this affects has not been measured |
 

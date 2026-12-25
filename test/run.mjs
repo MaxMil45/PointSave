@@ -887,6 +887,97 @@ async function suite(name, exe) {
       report('an embedded picture saves under the top site, without the port', saved.status === 'ok' && path.dirname(saved.path) === path.join(dir, 'localhost'), saved.path);
       await sw.evaluate(() => chrome.storage.local.set({ folders: false }));
     }
+    if (!only || only.includes('saveFolder')) {
+      const stored = () => sw.evaluate(() => chrome.storage.local.get(['saveFolder', 'saveFolders']));
+      const inDl = r => r.path ? path.relative(dl, r.path) : `${r.status} ${r.error}`;
+      const shot = async (of, name) => { if (process.env.POINTSAVE_SHOTS) await of.screenshot({ path: path.join(process.env.POINTSAVE_SHOTS, name) }); };
+      const save = async () => { await show(page, `${A}/page?c=png`); return inDl(await go()); };
+      // The browser has no way to click its own right-click menu, so tell the extension it was clicked.
+      const pick = async name => {
+        await show(page, `${A}/page?c=png`);
+        await page.mouse.click(170, 120, { button: 'right' });
+        await sw.evaluate(async name => {
+          const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          chrome.contextMenus.onClicked.dispatch({ menuItemId: `to:${name}` }, t);
+        }, name);
+        return waitForToast('Saved');
+      };
+      const untouched = await stored(), first = await save();
+      report('with nothing changed, pictures go to Saved Images', !Object.keys(untouched).length && path.dirname(first) === 'Saved Images', { untouched, first });
+
+      const popup = await popupPage();
+      const start = await popup.evaluate(() => ({ names: [...document.querySelectorAll('#saveTo option')].map(o => o.value), label: document.querySelector('#saveTo').labels[0]?.textContent,
+        height: document.documentElement.offsetHeight, fits: document.body.scrollWidth <= document.body.offsetWidth }));
+      report('the popup starts on Saved Images and grows no taller than before', start.names.join() === 'Saved Images' && start.label === 'Save to' && start.height <= 630 && start.fits, start);
+      const opened = browser.waitForTarget(t => t.url().endsWith('/options.html#folders'), { timeout: 10000 });
+      await popup.click('#ownFolders');
+      const options = await (await opened).page();
+      await options.setViewport({ width: 700, height: 860 });
+      await options.waitForSelector('#folderList input');
+      const add = async name => {
+        await options.bringToFront();
+        await options.$eval('#newFolder', el => { el.value = ''; });
+        await options.type('#newFolder', name);
+        await options.keyboard.press('Enter');
+        await wait(200);
+        return options.$eval('#folderStatus', el => el.textContent);
+      };
+      const said = [];
+      for (const name of ['Trips', 'Work. ', '../up', 'C:\\up', 'nul', 'trips', 'saved images', 'Rock & Roll']) said.push(await add(name));
+      const kept = await stored();
+      report('the options page adds safe names and says why it refuses others', kept.saveFolders?.join() === 'Trips,Work,Rock & Roll' && kept.saveFolder === undefined && said[0] === 'Trips added.' &&
+        said[1].startsWith('Added as Work') && said[2].includes('inside Downloads') && said[3] === said[2] && said[4].includes('won’t take') && said[5].startsWith('Trips is already') && said[6].startsWith('Saved Images is already'), { kept, said });
+      await shot(options, 'folders.png');
+
+      await popup.bringToFront();
+      await popup.waitForFunction(() => document.querySelectorAll('#saveTo option').length === 4);
+      await popup.focus('#saveTo');
+      await popup.keyboard.type('Tr');
+      await popup.waitForFunction(async () => (await chrome.storage.local.get('saveFolder')).saveFolder === 'Trips');
+      const wide = await popup.evaluate(() => document.body.scrollWidth <= document.body.offsetWidth);
+      await shot(await popup.$('body'), 'popup-folders.png');
+      await popup.close();
+      const trips = await save(), notice = await toastInfo();
+      await shot(page, 'saved-to.png');
+      report('a folder chosen in the popup by keyboard is used by the shortcut', path.dirname(trips) === 'Trips' && notice.text?.startsWith('Saved to Trips') && wide, { trips, notice });
+      report('the repeat check still finds the copy in another folder', /already have this one/.test(notice.text || ''), notice);
+
+      const picked = await pick('Rock & Roll'), next = await save(), after = await stored();
+      report('a folder picked from the right-click menu is used and stays chosen', picked.text?.startsWith('Saved to Rock & Roll') && path.dirname(next) === 'Rock & Roll' && after.saveFolder === 'Rock & Roll', { picked, next, after });
+      await sw.evaluate(() => chrome.storage.local.set({ folders: true }));
+      const site = await save();
+      await sw.evaluate(() => chrome.storage.local.set({ folders: false }));
+      report('the website folder goes inside the chosen one', path.dirname(site) === path.join('Rock & Roll', 'localhost'), site);
+
+      const recent = await popupPage();
+      const reveal = await recent.evaluate(async () => {
+        let id;
+        chrome.downloads.show = shown => { id = shown; };
+        document.querySelector('#recent li button')?.click();
+        return id && (await chrome.downloads.search({ id }))[0].filename;
+      });
+      await recent.close();
+      report('Show in folder opens the real place', !!reveal && path.relative(dl, reveal) === site, reveal);
+
+      // A file is in the way of the folder.
+      fs.writeFileSync(path.join(dl, 'Work'), 'not a folder');
+      const blocked = await pick('Work');
+      const landed = await sw.evaluate(async () => (await chrome.downloads.search({ state: 'complete', orderBy: ['-startTime'], limit: 1 }))[0]?.filename);
+      report('a file in the way of the folder sends the picture to Saved Images and says so', path.dirname(landed || '') === dir && blocked.text?.includes('Couldn’t save in Work'), { landed, blocked });
+      await shot(page, 'folder-blocked.png');
+      await sw.evaluate(() => chrome.storage.local.set({ saveFolder: '../../up' }));
+      const bad = await save(), told = await toastInfo(), again = await save(), quiet = await toastInfo();
+      report('an unusable stored name saves to Saved Images and says so once', path.dirname(bad) === 'Saved Images' && told.text?.includes('can’t be used') && path.dirname(again) === 'Saved Images' && !quiet.text?.includes('can’t be used'), { bad, told, again, quiet });
+
+      await sw.evaluate(() => chrome.storage.local.set({ saveFolder: 'Trips' }));
+      await options.bringToFront();
+      await options.click('[aria-label="Remove Trips"]');
+      await options.waitForFunction(() => !document.querySelector('[aria-label="Remove Trips"]'));
+      const gone = await options.evaluate(() => ({ checked: document.querySelector('#folderList :checked')?.value, said: document.querySelector('#folderStatus').textContent, focus: document.activeElement.id }));
+      report('removing the chosen folder goes back to Saved Images and keeps the files', gone.checked === 'Saved Images' && gone.said.includes('Saved Images') && gone.focus === 'newFolder' && fs.existsSync(path.join(dl, trips)), gone);
+      await options.close();
+      await sw.evaluate(() => chrome.storage.local.remove(['saveFolder', 'saveFolders']));
+    }
     if (!only || only.includes('names')) {
       const set = values => sw.evaluate(values => chrome.storage.local.set(values), values);
       const popup = await popupPage();

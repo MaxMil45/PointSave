@@ -1,4 +1,4 @@
-// File name patterns and safe file name helpers. Loaded by background.js, offscreen.html and the options page.
+// File name patterns and safe file and folder name helpers. Loaded by background.js, offscreen.html, the popup and the options page.
 const NAME_PARTS = ['site', 'title', 'name', 'description', 'date', 'time', 'counter'];
 const NAME_PART = new RegExp(`\\{(${NAME_PARTS.join('|')})\\}`, 'g');
 const DEFAULT_PATTERN = '{date} {site} {name}';
@@ -7,6 +7,7 @@ const FROM_PAGE = ['site', 'title', 'name'];
 const MAX_NAME_BYTES = 200;
 // Windows keeps these names for devices, whatever comes after the dot.
 const RESERVED_NAME = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])\s*(\.|$)/i;
+const DEFAULT_FOLDER = 'Saved Images', MAX_FOLDERS = 8;
 const IMAGE_EXT = /\.(png|jpe?g|webp|avif|gif|svg|bmp)( \(\d+×\d+\))?$/i;
 const GENERIC_NAME = /^(image|photo|picture|img|thumbnail|logo|avatar|icon)$/i;
 
@@ -76,4 +77,25 @@ function cleanCoverName(raw, fallback = 'Covered image') {
   const stem = trimName(cutName(text.replace(/\.png$/i, ''), 120, MAX_NAME_BYTES));
   if (!stem) return `${fallback}.png`;
   return `${RESERVED_NAME.test(stem) ? '_' + stem : stem}.png`;
+}
+
+// One folder name inside Downloads, or '' if the text can't be one. A path is refused, not repaired:
+// "../Trips" or "C:\Trips" asks for a place the browser won't save to.
+// The limit is short because the website folder and file name must fit in a Windows path too.
+function cleanFolder(raw) {
+  if (typeof raw !== 'string' || /[\\/:]/.test(raw)) return '';
+  const trim = text => text.replace(/^[\s.]+|[\s.]+$/g, '');
+  const name = trim(cutName(trim(cleanName(raw)), 40, 120));
+  // Windows treats these endings and names specially, so browsers refuse them.
+  return RESERVED_NAME.test(name) || /\.(lnk|local|scf|url|\{[^.]*)$|^(desktop\.ini|thumbs\.db)$/i.test(name) ? '' : name;
+}
+const isFolder = name => !!name && cleanFolder(name) === name;
+const sameFolder = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+// The person's own folders and the chosen one, checked again after storage. chosen is '' if it can't be used.
+function readFolders({ saveFolders, saveFolder = DEFAULT_FOLDER }) {
+  const own = [];
+  for (const name of Array.isArray(saveFolders) ? saveFolders : [])
+    if (own.length < MAX_FOLDERS && isFolder(name) && ![DEFAULT_FOLDER, ...own].some(f => sameFolder(f, name))) own.push(name);
+  return { own, chosen: [DEFAULT_FOLDER, ...own].includes(saveFolder) ? saveFolder : '' };
 }
