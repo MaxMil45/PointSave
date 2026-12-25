@@ -38,6 +38,8 @@ Click the PointSave icon for **Recent saves**. Choose **Show in folder** to find
 
 Turn on **A folder per website** to save in a folder named after the top page’s hostname, such as `Saved Images\example.com\`. This leaves the site name in the file path and the browser’s download record. It’s off by default. Pages without a hostname and incognito saves always use the plain folder.
 
+To choose your own file names, open **File names…** in the popup and turn on the pattern. It can use the website, page title, original name, description, date, time and a counter, and shows an example as you type. It's off by default. Private windows always use the usual names.
+
 > [!TIP]
 > Still asked where to save every time? That is a browser setting. The PointSave popup has a button that takes you to it.
 
@@ -45,7 +47,7 @@ Turn on **A folder per website** to save in a folder named after the top page’
 
 PointSave does nothing on any page until you agree, and you can turn it off again from its icon. It has no server, account or tracking. It only saves when you ask it to. The snapshot it uses for checking stays on your computer, and it only contacts the websites that host the pictures.
 
-To tell you when you save the same picture twice, PointSave keeps a small visual fingerprint, file name, date and download number in local browser storage (`chrome.storage.local`, never synced) for up to 500 saves from normal windows. This list contains no page addresses or incognito saves. You can turn this off or press **Forget these** in the PointSave popup.
+To tell you when you save the same picture twice, PointSave keeps a small visual fingerprint, file name, date and download number in local browser storage (`chrome.storage.local`, never synced) for up to 500 saves from normal windows. This list contains no page addresses or incognito saves. If your name pattern uses the website, page title or original name, the list keeps no file name. You can turn this off or press **Forget these** in the PointSave popup.
 
 Recent saves shows up to three files from the browser’s download records. Only new PointSave saves from normal windows are eligible. There’s no separate list to clear. **Forget these** clears repeat alerts, leaving download records alone.
 
@@ -68,6 +70,7 @@ Most of the other 24 were playing a video or hidden behind a cookie notice, so P
 cd test
 npm install
 node larger.test.mjs              # address guesses
+node names.test.mjs               # file name patterns
 node fingerprint.test.mjs         # visual fingerprints and repeat alerts
 node firstrun.test.mjs chrome     # nothing runs before the user agrees
 node run.mjs                      # test pages, both browsers (about 8 minutes each)
@@ -86,6 +89,7 @@ The tests expect Windows with Chrome and Edge in their usual folders. Set `SHARD
 | `extension/larger.js` | Guesses where bigger copies live |
 | `extension/fingerprint.js` | Computes visual fingerprints and checks for earlier saves |
 | `extension/encoder.js` | Encodes PNG, JPG and WebP |
+| `extension/names.js` | Builds file names from your pattern |
 
 After changing the code, press reload on the PointSave card, then refresh any open tabs.
 

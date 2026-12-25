@@ -262,7 +262,8 @@ function formatSavedDate(ms) {
 
 function formatDuplicateNotice(entry) {
   // Looks are compared, so this can be wrong. Without the browser's record nobody knows if the file is still there.
-  return `${entry.there ? 'Looks like you already have this one, saved' : 'Looks like one you saved'} on ${formatSavedDate(entry.at)} as ${entry.name}`;
+  const found = `${entry.there ? 'Looks like you already have this one, saved' : 'Looks like one you saved'} on ${formatSavedDate(entry.at)}`;
+  return entry.name ? `${found} as ${entry.name}` : found;
 }
 
 function addSavedPicture(entries, entry, max = FP_MAX_STORED) {

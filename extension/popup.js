@@ -21,6 +21,7 @@
   document.getElementById('folder').onclick = () => chrome.downloads.showDefaultFolder();
   document.getElementById('settings').onclick = () => chrome.tabs.create({ url: 'chrome://settings/downloads' });
   document.getElementById('keys').onclick = () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+  document.getElementById('names').onclick = () => chrome.runtime.openOptionsPage();
 
   const recent = document.getElementById('recent'), status = document.getElementById('recentStatus');
   let refresh = 0;

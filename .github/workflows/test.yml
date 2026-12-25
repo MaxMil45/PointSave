@@ -25,6 +25,8 @@ jobs:
           node-version: 24
       - name: Code parses
         run: for f in extension/*.js test/*.mjs; do node --check "$f" || exit 1; done
+      - name: File name patterns
+        run: node test/names.test.mjs
       - name: Address guesses
         run: node test/larger.test.mjs
       - name: Perceptual fingerprint and saved-picture memory
