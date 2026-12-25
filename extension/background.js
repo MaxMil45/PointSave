@@ -105,7 +105,7 @@ async function handleAction(tab, actions, action, m, documentId) {
       const preview = action.documentId ? null : await offscreen({ op: 'preview', file });
       if ((!action.documentId && !preview) || !await agreed() || offers.get(tab.id) !== pending) return null;
       const token = crypto.randomUUID(), until = action.until || Date.now() + 120000;
-      const fileName = file.name || 'image.png';
+      const fileName = file.name || 'image';
       const fileExt = file.cover ? '.png' : (file.convert ? `.${file.convert}` : (/\.[^.]+$/.exec(fileName)?.[0] || '.png'));
       const initialStem = action.documentId ? action.initialStem
         : ((await patternName(file, tab.incognito, true))?.name || fileName).replace(/\.[^.]+$/, '');
