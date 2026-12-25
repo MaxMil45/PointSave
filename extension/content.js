@@ -291,13 +291,14 @@
       return [make('image', [abs(el.href.baseVal)], plain(), svgFit(el))];
     if (el instanceof HTMLCanvasElement || el instanceof HTMLVideoElement) {
       const box = boxOf(el, true), video = el instanceof HTMLVideoElement;
+      const unloaded = video && (el.readyState < 2 || !el.videoWidth || !el.videoHeight);
       let data = null;
-      try {
+      if (!unloaded) try {
         let c = el;
         if (video) { c = document.createElement('canvas'); c.width = el.videoWidth; c.height = el.videoHeight; c.getContext('2d').drawImage(el, 0, 0); }
         data = c.toDataURL('image/png');
       } catch { /* protected: only a screenshot is possible */ }
-      const shown = make(video ? 'video' : 'canvas', [data], box, { mode: 'img', size: style.objectFit, pos: style.objectPosition });
+      const shown = { ...make(video ? 'video' : 'canvas', [data], box, { mode: 'img', size: style.objectFit, pos: style.objectPosition }), ...unloaded ? { unloaded: true } : {} };
       // Before a video is played, its cover picture is what you see.
       if (video && el.poster && !el.played.length)
         return [{ ...make('image', [el.poster], box, { mode: 'img', size: style.objectFit, pos: style.objectPosition }) }, ...data?.length > 10 ? [shown] : []];
@@ -803,7 +804,7 @@
     if (coverFirst) setCovering(true); else box.focus();
   }
 
-  function toast({ tone, title, detail, note, thumb, actions = [], autoCopy, autoOpen }) {
+  function toast({ tone, title, detail, note, thumb, actions = [], autoCopy, autoOpen, offerMs }) {
     toastHost?.remove();
     const host = toastHost = css(make('div'), 'all:initial;position:fixed;inset:auto 20px 20px auto;margin:0;padding:0;border:0;background:none;z-index:2147483647');
     const edge = { good: '#3fb950', warn: '#e3a008', bad: '#f05252', busy: '#7aa2f7' }[tone];
@@ -880,14 +881,28 @@
     }
     card.append(text);
     host.attachShadow({ mode: 'closed' }).append(card);
-    // "Saved" goes away as quickly as it always has, unless the mouse is on it.
-    if (actions[0]?.undo) setTimeout(function leave() { if (copying || Date.now() < leaveAfter || host.matches(':hover, :focus-within')) setTimeout(leave, 1000); else host.remove(); }, 4000);
+    // "Saved" stays while hovered, focused, or copying, then leaves a few seconds later.
+    // Always remove it before its offers expire in background.js.
+    if (actions[0]?.undo) {
+      let ended = false;
+      const limit = Math.max(0, (offerMs || 20000) - 1000);
+      const extend = () => { leaveAfter = Math.max(leaveAfter, Date.now() + 3000); };
+      host.addEventListener('pointerleave', extend);
+      host.addEventListener('focusout', extend);
+      setTimeout(() => { ended = true; host.remove(); }, limit);
+      setTimeout(function leave() {
+        if (ended || !host.isConnected || toastHost !== host) return;
+        // A button clicked with the mouse keeps the focus, but nobody is using it any more.
+        if (copying || Date.now() < leaveAfter || host.matches(':hover') || card.querySelector(':focus-visible')) setTimeout(leave, 500);
+        else host.remove();
+      }, 4000);
+    }
     attach(host);
     try { host.popover = 'manual'; host.showPopover(); css(host, host.style.cssText + ';display:block'); } catch { /* still visible through z-index */ }
     // Tab or the arrow keys reach the pictures. Don't focus a save button automatically.
     if (choices.length) card.focus({ preventScroll: true });
     // The next message replaces "Getting the image", so that one stays as long as a slow site may take.
-    setTimeout(() => host.remove(), actions.length ? 15000 : tone === 'busy' ? 40000 : 4000);
+    if (!actions[0]?.undo) setTimeout(() => host.remove(), actions.length ? 15000 : tone === 'busy' ? 40000 : 4000);
     if (autoCopy) return copy(0, true);
     if (autoOpen) return cropScreenshot({ to: 'background', index: 0, token: actions[0].token }, host, true);
   }
