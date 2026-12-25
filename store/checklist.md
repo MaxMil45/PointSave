@@ -15,7 +15,7 @@ In order. Nothing has been submitted. Rules were checked on 23 December 2026. Do
 
    Upload `dist/PointSave-<version>.zip` to both stores. It has `manifest.json` at its root, as required ([Chrome: prepare](https://developer.chrome.com/docs/webstore/prepare), checked 23 December 2026).
 4. **Try that zip by hand** in Chrome and Edge: unzip it and load it unpacked. Try both shortcuts, the right-click item, the popup buttons and some real adverts. The tests have only been written for Windows. If you can, try a Mac or Linux too, because the stores will offer it there.
-5. **Check the first-run page.** The version you submit must explain what it handles and wait for agreement before doing anything on a page. Version 0.5.0 does not. The code after it does (`welcome.html`), so raise the `version` before building the zip. See [permissions.md](permissions.md#agreement-before-first-use).
+5. **Check the first-run page.** The version you submit must explain what it handles and wait for agreement before doing anything on a page. Version 0.5.0 does not. Version 0.6.0 and later do (`welcome.html`). See [permissions.md](permissions.md#agreement-before-first-use).
 6. **Make the pictures** listed below.
 
 For the GitHub release, not the stores: `node scripts/build-zip.mjs --folder` writes `dist/PointSave.zip` with a `PointSave` folder inside, so the steps in the README stay true.
