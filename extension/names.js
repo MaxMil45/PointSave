@@ -1,9 +1,14 @@
-// File name patterns. Loaded by background.js and the options page.
+// File name patterns and safe file name helpers. Loaded by background.js, offscreen.html and the options page.
 const NAME_PARTS = ['site', 'title', 'name', 'description', 'date', 'time', 'counter'];
 const NAME_PART = new RegExp(`\\{(${NAME_PARTS.join('|')})\\}`, 'g');
 const DEFAULT_PATTERN = '{date} {site} {name}';
 // These say where a picture came from. A name holding one is left out of the repeat-alert list.
 const FROM_PAGE = ['site', 'title', 'name'];
+const MAX_NAME_BYTES = 200;
+// Windows keeps these names for devices, whatever comes after the dot.
+const RESERVED_NAME = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])\s*(\.|$)/i;
+const IMAGE_EXT = /\.(png|jpe?g|webp|avif|gif|svg|bmp)( \(\d+×\d+\))?$/i;
+const GENERIC_NAME = /^(image|photo|picture|img|thumbnail|logo|avatar|icon)$/i;
 
 // Text that is safe inside one Windows file name. Chrome and Edge also refuse "~" and invisible
 // format characters, which include the marks that reverse text and the joiner inside some emoji.
@@ -47,11 +52,28 @@ function makeName(pattern, values, prefix = '') {
   for (const limit of [60, 40, 25, 12]) {
     clean = Object.fromEntries(NAME_PARTS.map(p => [p, trimName(cutName(cleanName(values[p]), limit))]));
     stem = trimName(cleanName(fillPattern(String(pattern), clean)));
-    if (cutName(prefix + stem, 120, 200) === prefix + stem) break;
+    if (cutName(prefix + stem, 120, MAX_NAME_BYTES) === prefix + stem) break;
   }
   if (!stem) return { stem: '', fromPage: false };
-  let full = trimName(cutName(prefix + stem, 120, 200));
-  // Windows keeps these names for devices, whatever comes after the dot.
-  if (/^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])\s*(\.|$)/i.test(full)) full = '_' + full;
+  let full = trimName(cutName(prefix + stem, 120, MAX_NAME_BYTES));
+  if (RESERVED_NAME.test(full)) full = '_' + full;
   return { stem: full, fromPage: [...String(pattern).matchAll(NAME_PART)].some(([, p]) => FROM_PAGE.includes(p) && clean[p]) };
+}
+
+// Default file name when patterns are off. Reuses the same safe-character, byte-limit and reserved-name rules.
+function defaultFileName(name, title, ext) {
+  const clean = s => cutName(cleanName(s).replace(IMAGE_EXT, ''), 80, MAX_NAME_BYTES).replace(/^[. ]+|[. ]+$/g, '');
+  const own = clean(name);
+  const fallback = own.length < 3 || GENERIC_NAME.test(own) ? clean(title) : '';
+  let n = fallback || own;
+  if (n.length < 3 || RESERVED_NAME.test(n)) n = `image ${n}`.trim();
+  return { name: `${n}.${ext}`, fromTitle: !!fallback };
+}
+
+// Single safe PNG file name for the cover/crop editor. Never trusts raw input.
+function cleanCoverName(raw, fallback = 'Covered image') {
+  const text = typeof raw === 'string' ? cleanName(raw) : '';
+  const stem = trimName(cutName(text.replace(/\.png$/i, ''), 120, MAX_NAME_BYTES));
+  if (!stem) return `${fallback}.png`;
+  return `${RESERVED_NAME.test(stem) ? '_' + stem : stem}.png`;
 }

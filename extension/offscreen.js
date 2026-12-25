@@ -260,13 +260,7 @@ function same(a, b, strict, mask) {
   return detailed < 12 ? s.corr > 0.9 && colour < 40 && share > 0.5 : share > 0.5 || (share > 0.28 && s.agree >= 7);
 }
 
-function fileName(job, ext) {
-  const clean = s => (s || '').normalize('NFC').replace(/[\p{C}<>:"/\\|?*~%]/gu, ' ').replace(/\s+/g, ' ').trim().replace(/\.(png|jpe?g|webp|avif|gif|svg|bmp)( \(\d+×\d+\))?$/i, '').replace(/^(.{0,80}).*$/su, '$1').replace(/^[. ]+|[. ]+$/g, '');
-  let n = clean(job.name);
-  if (n.length < 3 || /^(image|photo|picture|img|thumbnail|logo|avatar|icon)$/i.test(n)) n = clean(job.title) || n;
-  if (n.length < 3 || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(n)) n = `image ${n}`.trim();
-  return `${n}.${ext}`;
-}
+const fileName = (job, ext) => defaultFileName(job.name, job.title, ext);
 
 // The file's own name in its web address, if it has one.
 function addressName(url) {
@@ -344,7 +338,7 @@ async function prepare(op, file, rect, boxes = []) {
       const fallback = encoded ? '' : (big ? `Too large for ${label}.` : `Couldn’t make a ${label} file.`) + ' Saved a PNG instead.';
       const blob = encoded || (source.type === 'image/png' ? source : await toPng(pic));
       return pack(blob, file.name.replace(/\.[^.]+$/, '.' + (encoded ? format : 'png')), pic,
-        { screenshot: file.screenshot, cut: file.cut, fallback, parts: file.parts });
+        { screenshot: file.screenshot, cut: file.cut, fallback, parts: file.parts, fromTitle: file.fromTitle });
     }
     // Only the previously clipped picture is available here, never the full tab. Or a picture the user asked to cover.
     if (!file.screenshot && !file.cover) return null;
@@ -357,7 +351,7 @@ async function prepare(op, file, rect, boxes = []) {
     if (boxes.length) pic = await paintBoxes(pic, boxes);
     const part = redraw(pic, rect);
     // The new file is made from these pixels alone, so nothing else from the original comes along.
-    return pack(await toPng(part), file.name, part, { screenshot: file.screenshot, convert: file.convert, fallback: file.fallback, parts: file.parts });
+    return pack(await toPng(part), file.name, part, { screenshot: file.screenshot, convert: file.convert, fallback: file.fallback, parts: file.parts, fromTitle: file.fromTitle });
   } finally { pic.close(); }
 }
 
@@ -374,18 +368,25 @@ async function output(job, c) {
   const parts = nameParts(job, c.url);
   if (job.tint) {
     const pic = redraw(c.pic, { x: 0, y: 0, w: c.w, h: c.h }, job.tint);
-    return pack(await toPng(pic), fileName(job, 'png'), pic, { cover: job.cover, source: type, convert: conversion(job.format), parts });
+    const { name, fromTitle } = fileName(job, 'png');
+    return pack(await toPng(pic), name, pic, { cover: job.cover, source: type, convert: conversion(job.format), parts, fromTitle });
   }
   // To be covered: always a plain PNG of what was decoded, never the file itself. It keeps one frame of an animation.
-  if (job.cover) return pack(await toPng(c.pic), fileName(job, 'png'), c.pic, { cover: true, source: c.animated ? 'animated' : type, parts });
-  if (c.animated || job.format === 'original' || type === job.format)
-    return pack(blob, fileName(job, type), c.pic, { animated: !!c.animated, parts });
+  if (job.cover) {
+    const { name, fromTitle } = fileName(job, 'png');
+    return pack(await toPng(c.pic), name, c.pic, { cover: true, source: c.animated ? 'animated' : type, parts, fromTitle });
+  }
+  if (c.animated || job.format === 'original' || type === job.format) {
+    const { name, fromTitle } = fileName(job, type);
+    return pack(blob, name, c.pic, { animated: !!c.animated, parts, fromTitle });
+  }
   const convert = conversion(job.format);
   if (!convert || type === 'svg') {
     blob = await toPng(c.pic);
     type = 'png';
   }
-  return pack(blob, fileName(job, type), c.pic, { convert, parts });
+  const { name, fromTitle } = fileName(job, type);
+  return pack(blob, name, c.pic, { convert, parts, fromTitle });
 }
 
 // The report says why each candidate was used or not. The tests read it; nothing is stored.
@@ -521,8 +522,10 @@ async function pick(job, report, failed, opened) {
     const x = Math.ceil(r.x), y = Math.ceil(r.y), w = Math.floor(r.x + r.w) - x, h = Math.floor(r.y + r.h) - y;
     if (w >= 12 && h >= 12) {
       const c = redraw(shot, { x, y, w, h });
-      return pack(await toPng(c), fileName({ ...job, name: `Screenshot ${job.name || job.title}` }, 'png'), c,
-        { screenshot: true, convert: conversion(job.format), parts: nameParts(flatJob) });
+      const ownShot = cleanName(job.name), titleShot = cleanName(job.title);
+      const { name } = defaultFileName(`Screenshot ${ownShot || titleShot}`, '', 'png');
+      return pack(await toPng(c), name, c,
+        { screenshot: true, convert: conversion(job.format), parts: nameParts(flatJob), fromTitle: !ownShot && !!titleShot });
     }
     return null;
   };
@@ -561,7 +564,8 @@ async function pick(job, report, failed, opened) {
 {
     const sx = best.w / best.drawn.w, sy = best.h / best.drawn.h;
     const part = redraw(best.pic, { x: (shown.x - best.drawn.x) * sx, y: (shown.y - best.drawn.y) * sy, w: shown.w * sx, h: shown.h * sy });
-    return { status: 'ok', file: pack(await toPng(part), fileName(job, 'png'), part, { cut: true, cover: job.cover, source: best.animated ? 'animated' : best.type, convert: conversion(job.format), parts: nameParts(job, best.url) }) };
+    const { name, fromTitle } = fileName(job, 'png');
+    return { status: 'ok', file: pack(await toPng(part), name, part, { cut: true, cover: job.cover, source: best.animated ? 'animated' : best.type, convert: conversion(job.format), parts: nameParts(job, best.url), fromTitle }) };
   }
   return { status: low ? 'low' : 'ok', soft, file: await output(job, best) };
 }

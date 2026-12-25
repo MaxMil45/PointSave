@@ -545,9 +545,32 @@
     draftBox.setAttribute('role', 'application');
     draftBox.setAttribute('aria-label', 'New cover box. Arrows move it, Shift and arrows resize it, Enter places it, Escape removes it.');
     stage.append(canvas, clip, covers, box, draftBox);
+    const nameRow = css(make('div'), 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0 0;font-size:13px;color:#d0d5de');
+    const nameLabel = css(make('label'), 'flex:none');
+    nameLabel.textContent = 'File name';
+    const nameWrap = css(make('div'), 'display:flex;align-items:center;gap:4px;flex:1 1 200px;min-width:0');
+    const nameInput = css(make('input'), 'flex:1 1 auto;min-width:0;width:100%;box-sizing:border-box;border:1px solid #596273;border-radius:6px;background:#111418;color:white;padding:6px 10px;font:14px/1.3 "Segoe UI",sans-serif');
+    nameInput.type = 'text';
+    nameInput.id = 'pointsave-name';
+    nameInput.value = start.fileStem || '';
+    nameInput.maxLength = 120;
+    nameInput.spellcheck = false;
+    nameInput.autocomplete = 'off';
+    nameLabel.htmlFor = nameInput.id;
+    const nameExt = css(make('span'), 'flex:none;color:#bfd5ff;font-variant-numeric:tabular-nums');
+    nameExt.id = 'pointsave-ext';
+    const fileExt = start.fileExt || '.png';
+    nameExt.textContent = fileExt;
+    nameInput.setAttribute('aria-describedby', nameExt.id);
+    nameWrap.append(nameInput, nameExt);
+    const neutralName = 'Covered image';
+    const neutral = css(make('button'), 'border:0;border-radius:6px;background:#424955;padding:7px 12px;font:600 13px "Segoe UI",sans-serif;color:white;cursor:pointer;flex:none');
+    neutral.type = 'button';
+    neutral.textContent = 'Use neutral name';
+    nameRow.append(nameLabel, nameWrap, neutral);
     // Both texts share one cell, so the buttons don't move when cover mode is switched.
     // Neither text widens the dialog.
-    const help = css(make('div'), 'display:grid;contain:inline-size;margin:18px 0 14px;color:#d0d5de;font-size:13px');
+    const help = css(make('div'), 'display:grid;contain:inline-size;margin:12px 0 14px;color:#d0d5de;font-size:13px');
     const [cropHelp, coverHelp] = [`Drag a handle or move the box. Arrows move, Shift + arrows resize. Enter ${copying ? 'copies' : 'saves'}, Esc cancels. Press B to cover private details.`,
       coverFirst ? `Drag over each detail to hide it. With the keyboard: B adds a box, arrows move it, Shift + arrows resize, Enter places it. Then Enter ${copying ? 'copies' : 'saves'}, Esc cancels. Ctrl+Z undoes.`
         : 'Drag over each detail to hide it. With the keyboard: arrows move the new box, Shift + arrows resize, Enter places it, Esc goes back. Ctrl+Z undoes.'].map(text => {
@@ -567,7 +590,7 @@
     clear.style.marginRight = 'auto';
     const cancel = button('Cancel', '#424955');
     const copy = button(`Copy ${thing}`, copying ? '#2563eb' : '#424955'), save = button(`Save ${thing}`, copying ? '#424955' : '#2563eb');
-    dialog.append(header, stage, help, note, buttons);
+    dialog.append(header, stage, nameRow, help, note, buttons);
     if (start.about) {
       const about = css(make('div'), 'contain:inline-size;margin:-10px 0 14px;font-size:13px');
       about.id = 'about'; about.textContent = start.about;
@@ -577,7 +600,7 @@
     root.append(dialog);
     attach(host);
 
-    let rect = { x: 0, y: 0, w, h }, drag, covering = false, draft = null, busy = false, warned = false;
+    let rect = { x: 0, y: 0, w, h }, drag, covering = false, draft = null, busy = false, warned = false, nameEdited = false;
     const boxes = [];
     const covered = () => draft ? [...boxes, draft] : [...boxes];
     const place = (el, r) => Object.assign(el.style, { left: r.x / w * 100 + '%', top: r.y / h * 100 + '%', width: r.w / w * 100 + '%', height: r.h / h * 100 + '%' });
@@ -684,7 +707,7 @@
     // Rotate the one-use token while the editor is open, including during a long drag.
     let next = Promise.resolve(start.token), finished = false, timer;
     const send = op => {
-      const what = { rect, boxes: covered() };
+      const what = { rect, boxes: covered(), ...(op === 'saveCrop' || op === 'copyCrop' ? { name: nameInput.value, nameEdited } : {}) };
       return next.then(token => token && chrome.runtime.sendMessage({ to: 'background', index: 0, token, op, ...what })).catch(() => null);
     };
     const keepOpen = () => timer = setInterval(() => {
@@ -718,6 +741,13 @@
       dialog.close(); host.remove();
       chrome.runtime.sendMessage({ to: 'background', index: 1, token: result.done, copied: true }).catch(() => {});
     };
+    nameInput.oninput = () => { nameEdited = true; };
+    neutral.onclick = e => {
+      if (!active(e) || busy) return;
+      nameInput.value = neutralName;
+      nameEdited = true;
+      note.textContent = `File name set to ${neutralName}${fileExt}.`;
+    };
     cover.onclick = e => { if (active(e)) setCovering(!covering, e.detail === 0); };
     undo.onclick = e => { if (active(e)) removeLast(); };
     clear.onclick = e => { if (active(e)) removeAll(); };
@@ -728,12 +758,20 @@
     const back = () => covering && (draft || !coverFirst) ? setCovering(!!coverFirst) : finish(false);
     dialog.oncancel = e => { e.preventDefault(); if (active(e)) back(); };
     dialog.onkeydown = e => {
-      if (!active(e) || e.altKey || e.metaKey) return;
+      if (!active(e) || e.isComposing || e.altKey || e.metaKey) return;
       const key = e.key.toLowerCase(), arrow = key.startsWith('arrow');
+      if (e.target === nameInput) {
+        if (key === 'escape') { e.preventDefault(); e.stopPropagation(); return back(); }
+        if (key === 'enter') {
+          e.preventDefault(); e.stopPropagation();
+          if (!busy && !e.repeat) return copying ? copyCrop() : finish(true);
+        }
+        return;
+      }
       const undoKey = key === 'backspace' || key === 'delete' || (e.ctrlKey && key === 'z');
       if (e.ctrlKey && !undoKey && !(draft && arrow)) return;
       // These buttons answer Enter themselves.
-      if (key === 'enter' && [cover, undo, clear, copy].includes(e.target)) return;
+      if (key === 'enter' && [cover, undo, clear, copy, neutral].includes(e.target)) return;
       if (!(arrow || undoKey || key === 'escape' || key === 'enter' || key === 'b')) return;
       e.preventDefault(); e.stopPropagation();
       if (key === 'escape') return back();

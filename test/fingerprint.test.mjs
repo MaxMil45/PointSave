@@ -395,3 +395,97 @@ test('an empty result or a name the browser refuses falls back to the usual name
   storage.namePattern = 'refused';
   assert.equal(savedAs(await ctx.store(1, picture(), false)), 'A fox.png');
 });
+
+test('retries once with image.<ext> when Chrome refuses the default name', async () => {
+  const rejected = new Set(['Saved Images/bad-alt.png', 'Saved Images/bad-photo.jpg']);
+  const { ctx } = loadBackground({ fpForUrl: () => null, rejected });
+  assert.equal(savedAs(await ctx.store(1, { ...picture(), name: 'bad-alt.png' }, false)), 'image.png');
+  assert.equal(savedAs(await ctx.store(1, { ...picture(), name: 'bad-photo.jpg' }, false)), 'image.jpg');
+});
+
+test('blanks savedPictures name when the default name came from the page title', async () => {
+  const fingerprint = fp.fingerprintFromRgba(makeScene(12), 160, 120);
+  const { ctx, storage } = loadBackground({ fpForUrl: () => fingerprint });
+  await ctx.store(1, { ...picture(), name: 'Secret page title.png', fromTitle: true }, false);
+  assert.equal(storage.savedPictures[0].name, '');
+  assert.doesNotMatch(JSON.stringify(storage.savedPictures), /Secret/);
+
+  // Falling back from a refused pattern name to a title-based default name also blanks it.
+  Object.assign(storage, { naming: true, namePattern: 'refused' });
+  const rejected = new Set(['Saved Images/refused.png']);
+  const second = loadBackground({ fpForUrl: () => fingerprint, rejected });
+  Object.assign(second.storage, { naming: true, namePattern: 'refused' });
+  await second.ctx.store(1, { ...picture(), name: 'Private title.png', fromTitle: true }, false);
+  assert.equal(second.storage.savedPictures[0].name, '');
+  assert.doesNotMatch(JSON.stringify(second.storage.savedPictures), /Private/);
+});
+
+test('cover dialog previews the name, cleans returned names, and stores no name in savedPictures', async () => {
+  const fingerprint = fp.fingerprintFromRgba(makeScene(12), 160, 120);
+  const { ctx, storage, downloads, listeners } = loadBackground({ fpForUrl: () => fingerprint });
+  storage.agreed = true;
+  Object.assign(storage, { naming: true, namePattern: '{title} {counter}', nameCounter: 4 });
+  const tab = { id: 1, incognito: false };
+  const file = { url: 'blob:1', name: 'Private alt.png', bytes: 1234, w: 300, h: 200, cover: true, parts };
+  const offers = vm.runInContext('offers', ctx);
+  ctx.offscreen = async m => {
+    if (m.op === 'preview') return 'preview';
+    if (m.op === 'crop') return { url: 'blob:chrome-extension://ext-id/2', name: m.file.name, bytes: 1234, w: 300, h: 200, parts };
+    if (m.op === 'copy') return { png: 'data:image/png;base64,' };
+    if (m.op === 'fingerprint') return fingerprint;
+    return null;
+  };
+  const send = (token, extra, index = 0) => new Promise(resolve => {
+    const m = { to: 'background', index, token, rect: { x: 0, y: 0, w: 100, h: 100 }, boxes: [{ x: 1, y: 1, w: 10, h: 10 }], ...extra };
+    if (!listeners.some(fn => fn(m, { tab, id: 'ext-id', frameId: 0, documentId: 'doc' }, resolve))) resolve(null);
+  });
+
+  // Opening previews the next counter without incrementing it.
+  await ctx.toast(tab.id, { actions: [{ crop: file, covering: true, label: 'Cover details', folder: 'example.com' }] });
+  const opened = await send(offers.get(tab.id)[0].token, { op: 'openCrop' });
+  assert.equal(opened.fileStem, 'Secret page title 005');
+  assert.equal(opened.fileExt, '.png');
+  assert.equal(storage.nameCounter, 4);
+
+  // Returning a hostile name is cleaned to one .png component, skips the counter, keeps the folder, and blanks savedPictures.
+  const saved = await send(opened.token, { op: 'saveCrop', name: '../../evil/clock$.exe', nameEdited: true });
+  assert.equal(saved, true);
+  assert.equal(downloads.get(1).filename, 'C:\\Downloads\\Saved Images\\example.com\\evil clock$.exe.png');
+  assert.equal(storage.nameCounter, 4);
+  assert.equal(storage.savedPictures[0].name, '');
+
+  // Empty name falls back to Covered image.png.
+  await ctx.toast(tab.id, { actions: [{ crop: file, covering: true, label: 'Cover details', folder: 'example.com' }] });
+  const opened2 = await send(offers.get(tab.id)[0].token, { op: 'openCrop' });
+  await send(opened2.token, { op: 'saveCrop', name: '   ', nameEdited: true });
+  assert.equal(downloads.get(2).filename, 'C:\\Downloads\\Saved Images\\example.com\\Covered image.png');
+  assert.equal(storage.savedPictures[1].name, '');
+
+  // Unedited name keeps the pattern and increments the counter once, still storing no name in savedPictures.
+  await ctx.toast(tab.id, { actions: [{ crop: file, covering: true, label: 'Cover details', folder: 'example.com' }] });
+  const opened3 = await send(offers.get(tab.id)[0].token, { op: 'openCrop' });
+  await send(opened3.token, { op: 'saveCrop', name: opened3.fileStem, nameEdited: false });
+  assert.equal(downloads.get(3).filename, 'C:\\Downloads\\Saved Images\\example.com\\Secret page title 005.png');
+  assert.equal(storage.nameCounter, 5);
+  assert.equal(storage.savedPictures[2].name, '');
+
+  // Copy then Save keeps the cleaned name and blanks savedPictures.
+  await ctx.toast(tab.id, { actions: [{ crop: file, covering: true, label: 'Cover details', folder: 'example.com' }] });
+  const opened4 = await send(offers.get(tab.id)[0].token, { op: 'openCrop' });
+  const copied = await send(opened4.token, { op: 'copyCrop', name: 'clock$', nameEdited: true });
+  assert.ok(copied.done);
+  await send(copied.done, { copied: true }, 1);
+  await send(offers.get(tab.id)[0].token, {});
+  assert.equal(downloads.get(4).filename, 'C:\\Downloads\\Saved Images\\example.com\\_clock$.png');
+  assert.equal(storage.savedPictures[3].name, '');
+
+  // Screenshot crop with cover boxes also blanks savedPictures.
+  const shotFile = { url: 'blob:1', name: 'Screenshot Test.png', bytes: 1234, w: 300, h: 200, screenshot: true, parts };
+  storage.naming = false;
+  await ctx.toast(tab.id, { actions: [{ crop: shotFile, covering: false, label: 'Crop', folder: '' }] });
+  const opened5 = await send(offers.get(tab.id)[0].token, { op: 'openCrop' });
+  assert.equal(opened5.fileStem, 'Screenshot Test');
+  await send(opened5.token, { op: 'saveCrop', name: 'Screenshot Test', nameEdited: false });
+  assert.equal(downloads.get(5).filename, 'C:\\Downloads\\Saved Images\\Screenshot Test.png');
+  assert.equal(storage.savedPictures[4].name, '');
+});

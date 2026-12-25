@@ -33,7 +33,7 @@ Runs the extension's own packaged script in the tab. When the user saves or copi
 ### storage
 
 ```text
-Stores locally (never synced) whether the user has agreed to turn the extension on, that the page asking for it has been shown, the file type (PNG, original, JPG or WebP), whether to use website folders, the file name pattern, whether it is on and its counter, whether repeat alerts are on, and (while on) a capped list of up to 500 visual fingerprints with file name, date and download number for pictures saved in normal windows. The list contains no page addresses or private saves, and the user can clear the list with "Forget these" in the popup.
+Stores locally (never synced) whether the user has agreed to turn the extension on, that the page asking for it has been shown, the file type (PNG, original, JPG or WebP), whether to use website folders, the file name pattern, whether it is on and its counter, whether repeat alerts are on, and (while on) a capped list of up to 500 visual fingerprints with file name (left out for covered saves, default names from the page title, edited dialog names, or patterns using the website, page title or original name), date and download number for pictures saved in normal windows. The list contains no page addresses or private saves, and the user can clear the list with "Forget these" in the popup.
 ```
 
 ### contextMenus
@@ -101,7 +101,7 @@ Manifest V3 requires all logic to be in the package. Fetching things such as ima
 | Website folders | Off by default. When on, the top page’s hostname becomes part of the file path and download record. Incognito saves and pages without a hostname use the plain folder | `background.js` |
 | Unconfirmed pictures | Up to three previews from the current search. Only a user choice saves or copies one | `offscreen.js`, `background.js`, `content.js` |
 | File type, website folder, name pattern and repeat-alert settings, and the name counter | Stored locally with `chrome.storage.local`. Private saves add nothing | `popup.js`, `options.js`, `background.js` |
-| Saved-picture memory | When repeat alerts are on, stores a visual fingerprint, file name, date and download number locally in `chrome.storage.local` for up to 500 saves from normal windows (oldest dropped). The file name is left out if the name pattern used the website, page title or original name. No page addresses, never synced, nothing from incognito windows. Cleared by "Forget these" in the popup or removed on Undo | `fingerprint.js`, `offscreen.js`, `background.js`, `popup.js` |
+| Saved-picture memory | When repeat alerts are on, stores a visual fingerprint, file name, date and download number locally in `chrome.storage.local` for up to 500 saves from normal windows (oldest dropped). The file name is left out for covered saves, when the default name came from the page title, if the user edited the name in the cover or crop dialog, or if the name pattern used the website, page title or original name. No page addresses, never synced, nothing from incognito windows. Cleared by "Forget these" in the popup or removed on Undo | `fingerprint.js`, `offscreen.js`, `background.js`, `popup.js` |
 | Whether the user agreed, and was asked | Stored with `chrome.storage.local` | `consent.js` 39, 44 and 46 |
 
 Nothing goes to the developer. There is no analytics code.
