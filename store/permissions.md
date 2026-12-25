@@ -21,7 +21,7 @@ PointSave uses downloads to save the chosen picture into a "Saved Images" folder
 ### offscreen
 
 ```text
-A hidden extension page does image work that a service worker cannot do: it opens pictures, including SVG, compares them with a snapshot of the tab, makes PNG, JPG and WebP files in a worker, previews and crops the visible picture area on request, paints over the parts the user covers, computes a small visual fingerprint locally to spot repeat saves, and makes the blob address that is then downloaded. It shows nothing and loads no web page.
+A hidden extension page does image work that a service worker cannot do: it opens pictures, including SVG, compares them with a snapshot of the tab, makes PNG, JPG and WebP files in a worker, previews and crops the visible picture area on request, paints over the parts of a screenshot or picture the user covers, computes a small visual fingerprint locally to spot repeat saves, and makes the blob address that is then downloaded. It shows nothing and loads no web page.
 ```
 
 ### scripting

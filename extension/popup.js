@@ -18,6 +18,7 @@
   const shortcut = name => commands.find(c => c.name === name)?.shortcut || 'no shortcut set';
   document.getElementById('key').textContent = shortcut('save-image');
   document.getElementById('copyKey').textContent = shortcut('copy-image');
+  document.getElementById('coverKey').textContent = shortcut('cover-image');
   document.getElementById('folder').onclick = () => chrome.downloads.showDefaultFolder();
   document.getElementById('settings').onclick = () => chrome.tabs.create({ url: 'chrome://settings/downloads' });
   document.getElementById('keys').onclick = () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });

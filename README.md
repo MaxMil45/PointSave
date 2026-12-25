@@ -13,6 +13,8 @@ Put the mouse on it and press **Alt+S**, or right-click and choose **Save image 
 
 Press **Alt+C** to copy a PNG without saving a file. If the browser needs a click, press **Copy** on the message. Choose **Save** afterwards to keep a file too. The same checks, warnings and picture chooser apply.
 
+Press **Alt+Shift+S** to cover names, faces or account numbers before a picture is saved. Alt+S stays as quick as ever.
+
 ![A picture saved at its full 2400 × 1600 size with one key press](docs/saved.png)
 
 ## What it does
@@ -22,6 +24,7 @@ Press **Alt+C** to copy a PNG without saving a file. If the browser needs a clic
 - **Checks before it saves.** The file is compared with what is on your screen. If it can't confirm a match, it asks. When there are several possibilities, pick from up to three previews with a click or use the arrow keys and Enter. Escape dismisses the chooser.
 - **Reaches awkward pictures.** Backgrounds, pictures under invisible layers, ads inside frames, tilted pictures, and single icons from a sheet.
 - **Never clicks the page.** No ads opened, and no Save As box from PointSave.
+- **Covers private details.** Alt+Shift+S opens the picture. Drag over each detail, or press **B** for a box you can move with the arrows. **Undo box** and **Clear boxes** take them back. Then save or copy. PointSave replaces the covered pixels with solid black and makes a new PNG from the result, at full size and without the original's hidden data. There is no blur option, because blur can sometimes be reversed. An animation becomes a still of its first frame, and the editor says so. The file name can still give something away, so check it too.
 - **Tells you when it can't.** Blurry copies get a warning. When the file is unavailable, choose **Save screenshot** to save the visible picture area in one click, or **Crop** to select a smaller part. Drag the handles or move the box. Arrows move it, Shift+arrows resize it and Escape cancels. **Cover details** (or **B**) paints solid black boxes over private parts, with **Undo box**; the covered pixels are replaced, not hidden under a layer. Then save or copy. Enter saves, or copies if you started with Alt+C. The editor expires after two minutes.
 - **Tells you when you already have it.** Spots pictures you saved before, even in another size or file format, without stopping the save.
 

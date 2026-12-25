@@ -485,8 +485,20 @@
   const css = (el, s) => { el.style.cssText = s; return el; };
   const make = tag => document.createElementNS('http://www.w3.org/1999/xhtml', tag); // the page may be a bare SVG file
 
-  async function cropScreenshot(request, previous) {
-    const failed = () => toast({ tone: 'warn', title: 'Crop expired', detail: 'Point at the picture and try again. Nothing was saved.' });
+  // Adds our own element to the page, and removes all of it again.
+  function attach(host) {
+    const root = document.documentElement;
+    if (!(root instanceof SVGElement)) return root.append(host);
+    const holder = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
+    holder.setAttribute('width', '100%'); holder.setAttribute('height', '100%');
+    holder.append(host); root.append(holder);
+    host.remove = () => holder.remove(); // left behind, it would cover the picture next time
+  }
+
+  // Crops and covers a screenshot. With coverFirst, covers a picture, and is ready to draw boxes from the start.
+  async function cropScreenshot(request, previous, coverFirst) {
+    const failed = () => toast(coverFirst ? { tone: 'bad', title: "Couldn't cover that picture", detail: 'It may be too large, or two minutes passed. Nothing was saved.' }
+      : { tone: 'warn', title: 'Crop expired', detail: 'Point at the picture and try again. Nothing was saved.' });
     const start = await chrome.runtime.sendMessage({ ...request, op: 'openCrop' }).catch(() => null);
     if (previous !== toastHost || !previous.isConnected) return;
     if (!start?.preview) return failed();
@@ -498,16 +510,17 @@
     const host = toastHost = css(make('div'), 'all:initial!important');
     const root = host.attachShadow({ mode: 'closed' });
     const dialog = css(make('dialog'), 'padding:22px;border:0;border-radius:14px;background:#1c1f24;color:white;box-shadow:0 12px 60px #0007;font:14px/1.45 "Segoe UI",sans-serif;max-width:90vw;max-height:90vh;box-sizing:border-box');
-    dialog.setAttribute('aria-label', 'Crop screenshot');
+    const title = coverFirst ? 'Cover details' : 'Crop screenshot', thing = start.screenshot ? 'screenshot' : 'picture';
+    dialog.setAttribute('aria-label', title);
     const header = css(make('div'), 'display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px;font-weight:600;font-size:17px');
     const size = css(make('span'), 'font-size:14px;color:#bfd5ff;font-variant-numeric:tabular-nums');
     size.setAttribute('role', 'status');
-    header.append('Crop screenshot', size);
+    header.append(title, size);
     const { w, h, copying } = start;
     const stage = css(make('div'), `position:relative;margin:auto;width:min(76vw,760px,${52 * w / h}vh);aspect-ratio:${w}/${h};touch-action:none;user-select:none;cursor:crosshair`);
     const canvas = css(make('canvas'), 'display:block;width:100%;height:100%');
     canvas.width = bitmap.width; canvas.height = bitmap.height;
-    canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Screenshot preview');
+    canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', `${thing[0].toUpperCase()}${thing.slice(1)} preview`);
     canvas.getContext('2d').drawImage(bitmap, 0, 0);
     bitmap.close();
     const clip = css(make('div'), 'position:absolute;inset:0;overflow:hidden;pointer-events:none');
@@ -516,7 +529,8 @@
     const box = css(make('div'), 'position:absolute;outline:2px solid white;box-shadow:0 0 0 3px #2464e4;cursor:move');
     box.tabIndex = 0;
     box.setAttribute('role', 'application');
-    box.setAttribute('aria-label', 'Selection. Arrows move, Shift and arrows resize. Press B to cover details.');
+    box.setAttribute('aria-label', coverFirst ? 'Selection. Press B to add a cover box. To crop, turn off Cover details, then arrows move and Shift and arrows resize.'
+      : 'Selection. Arrows move, Shift and arrows resize. Press B to cover details.');
     for (const edge of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
       const left = edge.includes('w') ? 0 : edge.includes('e') ? 100 : 50;
       const top = edge.includes('n') ? 0 : edge.includes('s') ? 100 : 50;
@@ -535,7 +549,8 @@
     // Neither text widens the dialog.
     const help = css(make('div'), 'display:grid;contain:inline-size;margin:18px 0 14px;color:#d0d5de;font-size:13px');
     const [cropHelp, coverHelp] = [`Drag a handle or move the box. Arrows move, Shift + arrows resize. Enter ${copying ? 'copies' : 'saves'}, Esc cancels. Press B to cover private details.`,
-      'Drag over each detail to hide it. With the keyboard: arrows move the new box, Shift + arrows resize, Enter places it, Esc goes back. Ctrl+Z undoes.'].map(text => {
+      coverFirst ? `Drag over each detail to hide it. With the keyboard: B adds a box, arrows move it, Shift + arrows resize, Enter places it. Then Enter ${copying ? 'copies' : 'saves'}, Esc cancels. Ctrl+Z undoes.`
+        : 'Drag over each detail to hide it. With the keyboard: arrows move the new box, Shift + arrows resize, Enter places it, Esc goes back. Ctrl+Z undoes.'].map(text => {
       const line = css(make('div'), 'grid-area:1/1');
       line.textContent = text; help.append(line); return line;
     });
@@ -547,16 +562,22 @@
       const b = css(make('button'), `border:0;border-radius:6px;background:${color};padding:8px 14px;font:600 14px "Segoe UI",sans-serif;color:white;cursor:pointer`);
       b.textContent = label; buttons.append(b); return b;
     };
-    const cover = button('Cover details', '#424955'), undo = button('Undo box', '#424955');
+    const cover = button('Cover details', '#424955'), undo = button('Undo box', '#424955'), clear = button('Clear boxes', '#424955');
     cover.setAttribute('aria-pressed', 'false');
-    undo.style.marginRight = 'auto';
+    clear.style.marginRight = 'auto';
     const cancel = button('Cancel', '#424955');
-    const copy = button('Copy screenshot', copying ? '#2563eb' : '#424955'), save = button('Save screenshot', copying ? '#424955' : '#2563eb');
+    const copy = button(`Copy ${thing}`, copying ? '#2563eb' : '#424955'), save = button(`Save ${thing}`, copying ? '#424955' : '#2563eb');
     dialog.append(header, stage, help, note, buttons);
+    if (start.about) {
+      const about = css(make('div'), 'contain:inline-size;margin:-10px 0 14px;font-size:13px');
+      about.id = 'about'; about.textContent = start.about;
+      dialog.setAttribute('aria-describedby', 'about');
+      header.after(about);
+    }
     root.append(dialog);
-    document.documentElement.append(host);
+    attach(host);
 
-    let rect = { x: 0, y: 0, w, h }, drag, covering = false, draft = null, busy = false;
+    let rect = { x: 0, y: 0, w, h }, drag, covering = false, draft = null, busy = false, warned = false;
     const boxes = [];
     const covered = () => draft ? [...boxes, draft] : [...boxes];
     const place = (el, r) => Object.assign(el.style, { left: r.x / w * 100 + '%', top: r.y / h * 100 + '%', width: r.w / w * 100 + '%', height: r.h / h * 100 + '%' });
@@ -572,18 +593,33 @@
       }));
       draftBox.style.display = draft ? 'block' : 'none';
       if (draft) place(draftBox, draft);
-      undo.disabled = !boxes.length;
-      undo.style.opacity = boxes.length ? 1 : 0.5;
+      for (const b of [undo, clear]) {
+        b.disabled = !boxes.length;
+        b.style.opacity = boxes.length ? 1 : 0.5;
+      }
       size.textContent = `${rect.w} × ${rect.h} px`;
     };
     const spot = r => `New box ${r.w} × ${r.h} at ${r.x}, ${r.y}`;
-    const add = r => { boxes.push(r); paint(); note.textContent = `Cover box ${boxes.length} added.`; };
+    const add = r => { boxes.push(r); warned = false; paint(); note.textContent = `Cover box ${boxes.length} added.`; };
     const removeLast = () => {
       if (busy || !boxes.length) return;
       const onUndo = root.activeElement === undo;
       boxes.pop(); paint();
       note.textContent = `Cover box removed. ${boxes.length} left.`;
       if (onUndo && !boxes.length) box.focus();
+    };
+    const removeAll = () => {
+      if (busy || !boxes.length) return;
+      boxes.length = 0; paint();
+      note.textContent = 'All cover boxes removed.';
+      box.focus();
+    };
+    // Someone who asked to cover a picture may have forgotten to. Ask once.
+    const nothingCovered = () => {
+      if (!coverFirst || warned || covered().length) return false;
+      warned = true;
+      note.textContent = 'Nothing is covered yet. Save or copy again to keep the picture as it is.';
+      return true;
     };
     // With the keyboard, a new box starts in the middle of the selection, ready to move.
     const setCovering = (on, keyboard) => {
@@ -660,7 +696,7 @@
     }, 18000);
     keepOpen();
     const finish = async keep => {
-      if (finished || (keep && busy)) return;
+      if (finished || (keep && (busy || nothingCovered()))) return;
       finished = true; clearInterval(timer);
       dialog.close(); host.remove();
       const saved = await send(keep ? 'saveCrop' : 'cancelCrop');
@@ -668,7 +704,7 @@
     };
     // The editor stays until the clipboard has the picture, so a refusal can still be saved instead.
     const copyCrop = async () => {
-      if (finished || busy) return;
+      if (finished || busy || nothingCovered()) return;
       busy = true; drag = null; clearInterval(timer);
       const reply = send('copyCrop');
       next = reply.then(result => result?.token);
@@ -684,27 +720,30 @@
     };
     cover.onclick = e => { if (active(e)) setCovering(!covering, e.detail === 0); };
     undo.onclick = e => { if (active(e)) removeLast(); };
+    clear.onclick = e => { if (active(e)) removeAll(); };
     copy.onclick = e => { if (active(e)) copyCrop(); };
     cancel.onclick = e => { if (active(e)) finish(false); };
     save.onclick = e => { if (active(e)) finish(true); };
-    dialog.oncancel = e => { e.preventDefault(); if (active(e)) covering ? setCovering(false) : finish(false); };
+    // Goes back one step: the new box, then cover mode if it was switched on here, then the editor.
+    const back = () => covering && (draft || !coverFirst) ? setCovering(!!coverFirst) : finish(false);
+    dialog.oncancel = e => { e.preventDefault(); if (active(e)) back(); };
     dialog.onkeydown = e => {
       if (!active(e) || e.altKey || e.metaKey) return;
       const key = e.key.toLowerCase(), arrow = key.startsWith('arrow');
       const undoKey = key === 'backspace' || key === 'delete' || (e.ctrlKey && key === 'z');
       if (e.ctrlKey && !undoKey && !(draft && arrow)) return;
       // These buttons answer Enter themselves.
-      if (key === 'enter' && [cover, undo, copy].includes(e.target)) return;
+      if (key === 'enter' && [cover, undo, clear, copy].includes(e.target)) return;
       if (!(arrow || undoKey || key === 'escape' || key === 'enter' || key === 'b')) return;
       e.preventDefault(); e.stopPropagation();
-      if (key === 'escape') return covering ? setCovering(false) : finish(false);
+      if (key === 'escape') return back();
       // A held Enter must not place a box and save in one press.
       if (busy || (key === 'enter' && e.repeat)) return;
       if (undoKey) return removeLast();
-      if (key === 'b') return setCovering(!covering, true);
+      if (key === 'b') return coverFirst && draft ? undefined : setCovering(coverFirst || !covering, true);
       if (key === 'enter') {
         if (e.target === cancel || e.target === save) return finish(e.target === save);
-        if (draft) { const placed = draft; setCovering(false); return add(placed); }
+        if (draft) { const placed = draft; setCovering(!!coverFirst); return add(placed); }
         return copying ? copyCrop() : finish(true);
       }
       const dx = Number(key === 'arrowright') - Number(key === 'arrowleft');
@@ -716,13 +755,15 @@
         draft = (e.shiftKey ? resize : move)(draft, dx * step, dy * step);
         note.textContent = spot(draft);
         draftBox.focus();
-      } else rect = (e.shiftKey ? resize : move)(rect, dx, dy);
+      } else if (coverFirst && covering) note.textContent = 'Press B to add a box.';
+      else rect = (e.shiftKey ? resize : move)(rect, dx, dy);
       paint();
     };
-    paint(); dialog.showModal(); box.focus();
+    paint(); dialog.showModal();
+    if (coverFirst) setCovering(true); else box.focus();
   }
 
-  function toast({ tone, title, detail, note, thumb, actions = [], autoCopy }) {
+  function toast({ tone, title, detail, note, thumb, actions = [], autoCopy, autoOpen }) {
     toastHost?.remove();
     const host = toastHost = css(make('div'), 'all:initial;position:fixed;inset:auto 20px 20px auto;margin:0;padding:0;border:0;background:none;z-index:2147483647');
     const edge = { good: '#3fb950', warn: '#e3a008', bad: '#f05252', busy: '#7aa2f7' }[tone];
@@ -778,7 +819,7 @@
       b.textContent = a.label;
       if (a.preview) {
         b.style.cssText += ';margin:0;padding:5px 5px 6px;background:#303640;border:1px solid #647084;font-size:12px;outline-offset:2px';
-        b.setAttribute('aria-label', `${a.copy ? 'Copy' : 'Save'} picture ${index + 1} of ${choices.length}, ${a.label} pixels`);
+        b.setAttribute('aria-label', `${a.crop ? 'Cover' : a.copy ? 'Copy' : 'Save'} picture ${index + 1} of ${choices.length}, ${a.label} pixels`);
         const image = css(new Image(), 'display:block;width:min(98px,20vw);height:72px;object-fit:contain;border-radius:3px;margin-bottom:4px');
         image.alt = ''; image.draggable = false;
         image.onerror = () => { b.disabled = true; b.textContent = 'Unavailable'; };
@@ -790,30 +831,25 @@
         if (a.copy) return copy(index);
         if (a.crop) {
           b.disabled = true;
-          return cropScreenshot({ to: 'background', index, token: a.token }, host);
+          return cropScreenshot({ to: 'background', index, token: a.token }, host, a.covering);
         }
         host.remove();
         chrome.runtime.sendMessage({ to: 'background', index, token: a.token }).catch(() => {});
       };
-      (a.preview ? gallery : text).append(b);
+      if (!autoOpen) (a.preview ? gallery : text).append(b);
     }
     card.append(text);
     host.attachShadow({ mode: 'closed' }).append(card);
     // "Saved" goes away as quickly as it always has, unless the mouse is on it.
     if (actions[0]?.undo) setTimeout(function leave() { if (copying || Date.now() < leaveAfter || host.matches(':hover, :focus-within')) setTimeout(leave, 1000); else host.remove(); }, 4000);
-    const root = document.documentElement;
-    if (root instanceof SVGElement) {
-      const holder = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
-      holder.setAttribute('width', '100%'); holder.setAttribute('height', '100%');
-      holder.append(host); root.append(holder);
-      host.remove = () => holder.remove(); // left behind, it would cover the picture next time
-    } else root.append(host);
+    attach(host);
     try { host.popover = 'manual'; host.showPopover(); css(host, host.style.cssText + ';display:block'); } catch { /* still visible through z-index */ }
     // Tab or the arrow keys reach the pictures. Don't focus a save button automatically.
     if (choices.length) card.focus({ preventScroll: true });
     // The next message replaces "Getting the image", so that one stays as long as a slow site may take.
     setTimeout(() => host.remove(), actions.length ? 15000 : tone === 'busy' ? 40000 : 4000);
     if (autoCopy) return copy(0, true);
+    if (autoOpen) return cropScreenshot({ to: 'background', index: 0, token: actions[0].token }, host, true);
   }
 
   // Turning PointSave off stops everything here.

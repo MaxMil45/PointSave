@@ -17,7 +17,7 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   await onInstalled(reason);
 });
 chrome.commands.onCommand.addListener((name, tab) => {
-  if (tab && (name === 'save-image' || name === 'copy-image')) saveFromTab(tab, false, name === 'copy-image');
+  if (tab && ['save-image', 'copy-image', 'cover-image'].includes(name)) saveFromTab(tab, false, name === 'copy-image', name === 'cover-image');
 });
 chrome.contextMenus.onClicked.addListener((_info, tab) => { if (tab) saveFromTab(tab, true); });
 // Only the top frame can use the actions on its current message. Never accept a file or URL from a tab.
@@ -52,11 +52,18 @@ function hold(tabId, actions, until) {
 }
 
 const cropButton = (file, folder, copying) => ({ label: 'Crop', crop: file, folder, copying });
+
+// A covered picture is always a new PNG. Says so if that isn't the kind of file the user would otherwise get.
+function coverNote({ source }, format) {
+  if (source === 'animated') return 'This picture is animated. Covering keeps only its first frame, as a still PNG.';
+  if (source === 'svg') return 'This picture is an SVG drawing. Covering turns it into a PNG.';
+  return (format === 'original' ? source || 'png' : format) === 'png' ? '' : 'Covered pictures are PNG files, to keep their full quality.';
+}
 async function handleAction(tab, actions, action, m, documentId) {
   if (!await agreed() || actions !== offers.get(tab.id)) return null;
   if (action.crop) {
     const file = action.crop;
-    if (!file.screenshot || (action.documentId && (documentId !== action.documentId || Date.now() >= action.until))) return null;
+    if (!(file.screenshot || file.cover) || (action.documentId && (documentId !== action.documentId || Date.now() >= action.until))) return null;
     // Consume the token before any asynchronous work. A new shortcut supersedes a pending crop.
     const pending = [];
     offers.set(tab.id, pending);
@@ -86,7 +93,7 @@ async function handleAction(tab, actions, action, m, documentId) {
       if ((!action.documentId && !preview) || !await agreed() || offers.get(tab.id) !== pending) return null;
       const token = crypto.randomUUID(), until = action.until || Date.now() + 120000;
       hold(tab.id, [{ ...action, token, documentId, until }], until);
-      return { preview, w: file.w, h: file.h, token, copying: !!action.copying };
+      return { preview, w: file.w, h: file.h, token, copying: !!action.copying, covering: !!action.covering, screenshot: !!file.screenshot, about: file.fallback };
     } finally { if (offers.get(tab.id) === pending) offers.delete(tab.id); }
   }
   if (action.standalone && m.copied === true) {
@@ -113,8 +120,8 @@ function toast(tabId, data, documentId) {
     const actions = data.actions.map(a => ({ ...a, token: crypto.randomUUID() }));
     offers.set(tabId, actions);
     setTimeout(() => { if (offers.get(tabId) === actions) offers.delete(tabId); }, 20000);
-    data = { ...data, actions: actions.map(({ label, token, copy, undo, crop, preview, standalone }) =>
-      ({ label, token, copy: !!copy, undo: !!undo, crop: !!crop, preview, standalone })) };
+    data = { ...data, actions: actions.map(({ label, token, copy, undo, crop, covering, preview, standalone }) =>
+      ({ label, token, copy: !!copy, undo: !!undo, crop: !!crop, covering, preview, standalone })) };
   }
   // Don't send an automatic clipboard write into a different page after navigation.
   if (documentId) return chrome.scripting.executeScript({
@@ -170,14 +177,14 @@ async function withReferrer(page, urls, work) {
 
 // Holding or double-tapping the shortcut must not save the same picture twice.
 const busy = new Set();
-async function saveFromTab(tab, useMenu = false, copying = false) {
+async function saveFromTab(tab, useMenu = false, copying = false, covering = false) {
   if (busy.has(tab.id)) return { status: 'busy' };
   busy.add(tab.id);
   try {
     if (!await agreed()) { await openWelcome(); return { status: 'off' }; }
     chrome.action.setBadgeText({ text: '', tabId: tab.id }).catch(() => {});
     chrome.action.setTitle({ title: 'PointSave', tabId: tab.id }).catch(() => {});
-    return await run(tab, useMenu, copying);
+    return await run(tab, useMenu, copying, covering);
   } catch (e) {
     console.warn('PointSave:', e);
     chrome.action.setBadgeText({ text: '!', tabId: tab.id }).catch(() => {});
@@ -229,7 +236,7 @@ function siteFolder(page) {
   } catch { return ''; }
 }
 
-async function run(tab, useMenu, copying) {
+async function run(tab, useMenu, copying, covering) {
   const tabId = tab.id;
   offers.delete(tabId);
   await call(tabId, 0, 'hideToast');
@@ -276,7 +283,7 @@ async function run(tab, useMenu, copying) {
     const guesses = only ? [] : larger(urls.find(u => /^https?:/.test(u))).filter(u => !urls.includes(u));
     // A retry from inside the page has no address of its own, so keep the one it came from.
     const from = only && hit.urls.find(u => /^https?:/.test(u));
-    const job = { ...hit, urls, guesses, from, site, pageTitle: top?.title, title: hit.title || tab.title, shot, offset: shift(await placeOf(hit.frameId)), viewWidth: top?.width, format, previews };
+    const job = { ...hit, urls, guesses, from, site, pageTitle: top?.title, title: hit.title || tab.title, shot, offset: shift(await placeOf(hit.frameId)), viewWidth: top?.width, format: covering ? 'png' : format, cover: covering, previews };
     const result = await withReferrer(/^https?:/.test(hit.page) ? hit.page : tab.url, [...urls, ...guesses], () => offscreen({ op: 'process', job }));
     if (result.status === 'unsure') {
       for (const { file, sample } of result.options) {
@@ -341,11 +348,17 @@ async function run(tab, useMenu, copying) {
   } finally { clearTimeout(slow); }
 
   const size = r.file && `${r.file.w} × ${r.file.h}`;
-  const verb = copying ? 'Copy' : 'Save';
-  const offer = (file, label) => copying ? { label, copy: file, standalone: true, folder } : { label, file, folder };
+  const verb = covering ? 'Cover' : copying ? 'Copy' : 'Save';
+  // When covering, every button leads to the editor. None of them saves the picture as it is.
+  const offer = (file, label) => covering ? { label, crop: { ...file, fallback: coverNote(file, format) }, covering, folder }
+    : copying ? { label, copy: file, standalone: true, folder } : { label, file, folder };
   const shotAction = r.screenshot ? [offer(r.screenshot, `${verb} screenshot`)] : [];
-  if (r.screenshot) shotAction.push(cropButton(r.screenshot, folder, copying));
-  if (r.status === 'ok') {
+  if (r.screenshot && !covering) shotAction.push(cropButton(r.screenshot, folder, copying));
+  if (r.status === 'ok' && covering) {
+    if (!main) return { status: 'none' };
+    await toast(tabId, { tone: 'busy', title: 'Opening the picture…', detail: size, thumb: r.file.thumb, autoOpen: true,
+      actions: [offer(r.file, 'Cover details')] }, main.documentId);
+  } else if (r.status === 'ok') {
     if (!copying) return { ...r, ...await store(tabId, r.file, tab.incognito, folder) };
     if (!main) return { status: 'none' };
     await toast(tabId, { tone: 'busy', title: 'Copying…', detail: size, thumb: r.file.thumb, autoCopy: true,
@@ -356,7 +369,7 @@ async function run(tab, useMenu, copying) {
   else if (r.status === 'unsure' && choices.length > 1) {
     const pictures = choices.map(file => ({ ...offer(file, `${file.w} × ${file.h}`), preview: file.thumb }));
     await toast(tabId, { tone: 'warn', title: 'Which picture did you mean?',
-      detail: copying ? 'Nothing copied yet. Choose a picture to copy it.' : 'Nothing saved yet. Choose a picture to save it.',
+      detail: copying ? 'Nothing copied yet. Choose a picture to copy it.' : `Nothing saved yet. Choose a picture to ${verb.toLowerCase()} it.`,
       actions: [...pictures, ...shotAction] });
   } else if (r.status === 'unsure') await toast(tabId, { tone: 'warn', title: copying ? "Couldn't confirm. Not copied" : "Couldn't confirm. Not saved", thumb: r.file.thumb,
     detail: `This may not be the picture you pointed at (${size}).`, actions: [offer(r.file, `${verb} this one`), ...shotAction] });
