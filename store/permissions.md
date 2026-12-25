@@ -21,7 +21,7 @@ PointSave uses downloads to save the chosen picture into a "Saved Images" folder
 ### offscreen
 
 ```text
-A hidden extension page does image work that a service worker cannot do: it opens pictures, including SVG, compares them with a snapshot of the tab, makes PNG, JPG and WebP files in a worker, previews and crops the visible picture area on request, computes a small visual fingerprint locally to spot repeat saves, and makes the blob address that is then downloaded. It shows nothing and loads no web page.
+A hidden extension page does image work that a service worker cannot do: it opens pictures, including SVG, compares them with a snapshot of the tab, makes PNG, JPG and WebP files in a worker, previews and crops the visible picture area on request, paints over the parts the user covers, computes a small visual fingerprint locally to spot repeat saves, and makes the blob address that is then downloaded. It shows nothing and loads no web page.
 ```
 
 ### scripting
@@ -89,7 +89,7 @@ Manifest V3 requires all logic to be in the package. Fetching things such as ima
 | Picture addresses, links, styles, descriptions, and the title and address of the page or frame | Read from the page when the user saves or copies | `content.js`, `describe`, `imgUrls` and `find` |
 | Drawings, canvases and the current video frame | Copied when the user points at one and asks to save or copy | `content.js` 194–214 and 275–288 |
 | Position under the mouse, between frames | Passed between a page and its frames with `postMessage`, marked with a one-time code. A page that listens could see the position, which it can already read for itself | `content.js` 342–363 |
-| Snapshot of the visible tab | Taken when the user saves or copies, to check the file. Not stored or sent. Part of it can be saved as a file, but only if the user chooses "Save screenshot". Crop offers a temporary preview of just the visible picture area and lets the user save a smaller part. "Copy screenshot" copies that part to the clipboard | `background.js` 29–36; `offscreen.js` 363–374 |
+| Snapshot of the visible tab | Taken when the user saves or copies, to check the file. Not stored or sent. Part of it can be saved as a file, but only if the user chooses "Save screenshot". Crop offers a temporary preview of just the visible picture area and lets the user save or copy a smaller part, with solid boxes painted over any details the user covers. "Copy screenshot" copies that part to the clipboard | `background.js` 29–36; `offscreen.js` 363–374 |
 | Requests for pictures | Sent to the sites that host them. **They may include the user's cookies for those sites.** The address comes from the page, so it can be plain `http` | `offscreen.js` 39 |
 | Guessed addresses of bigger copies | Also requested, so a site may see requests for files the page did not load | `larger.js`; `offscreen.js` 293 |
 | Origin of the page | Sent as the Referer to those hosts | `background.js` 45–51 |

@@ -22,7 +22,7 @@ Press **Alt+C** to copy a PNG without saving a file. If the browser needs a clic
 - **Checks before it saves.** The file is compared with what is on your screen. If it can't confirm a match, it asks. When there are several possibilities, pick from up to three previews with a click or use the arrow keys and Enter. Escape dismisses the chooser.
 - **Reaches awkward pictures.** Backgrounds, pictures under invisible layers, ads inside frames, tilted pictures, and single icons from a sheet.
 - **Never clicks the page.** No ads opened, and no Save As box from PointSave.
-- **Tells you when it can't.** Blurry copies get a warning. When the file is unavailable, choose **Save screenshot** to save the visible picture area in one click, or **Crop** to select a smaller part. Drag the handles or move the box. Arrows move it, Shift+arrows resize it, Enter saves and Escape cancels. The editor expires after two minutes.
+- **Tells you when it can't.** Blurry copies get a warning. When the file is unavailable, choose **Save screenshot** to save the visible picture area in one click, or **Crop** to select a smaller part. Drag the handles or move the box. Arrows move it, Shift+arrows resize it and Escape cancels. **Cover details** (or **B**) paints solid black boxes over private parts, with **Undo box**; the covered pixels are replaced, not hidden under a layer. Then save or copy. Enter saves, or copies if you started with Alt+C. The editor expires after two minutes.
 - **Tells you when you already have it.** Spots pictures you saved before, even in another size or file format, without stopping the save.
 
 ![A warning that the only copy is small and stretched, with a Save anyway button](docs/blurry.png)
