@@ -74,6 +74,10 @@ async function handleAction(tab, actions, action, m, documentId) {
           if (!rect || !boxes) return null;
           const part = await offscreen({ op: 'crop', file, rect, boxes });
           if (!part || !await agreed() || offers.get(tab.id) !== pending) return null;
+          const isCovered = !!(file.cover || boxes.length);
+          const custom = m.nameEdited === true || (typeof m.name === 'string' && m.name !== action.initialStem);
+          if (custom) { part.name = cleanCoverName(m.name); part.keepName = true; }
+          if (isCovered || custom) part.hideName = true;
           if (m.op === 'saveCrop') {
             offers.delete(tab.id);
             await store(tab.id, part, tab.incognito, action.folder);
@@ -92,8 +96,12 @@ async function handleAction(tab, actions, action, m, documentId) {
       const preview = action.documentId ? null : await offscreen({ op: 'preview', file });
       if ((!action.documentId && !preview) || !await agreed() || offers.get(tab.id) !== pending) return null;
       const token = crypto.randomUUID(), until = action.until || Date.now() + 120000;
-      hold(tab.id, [{ ...action, token, documentId, until }], until);
-      return { preview, w: file.w, h: file.h, token, copying: !!action.copying, covering: !!action.covering, screenshot: !!file.screenshot, about: file.fallback };
+      const fileName = file.name || 'image.png';
+      const fileExt = file.cover ? '.png' : (file.convert ? `.${file.convert}` : (/\.[^.]+$/.exec(fileName)?.[0] || '.png'));
+      const initialStem = action.documentId ? action.initialStem
+        : ((await patternName(file, tab.incognito, true))?.name || fileName).replace(/\.[^.]+$/, '');
+      hold(tab.id, [{ ...action, token, documentId, until, initialStem }], until);
+      return { preview, w: file.w, h: file.h, token, copying: !!action.copying, covering: !!action.covering, screenshot: !!file.screenshot, about: file.fallback, fileStem: initialStem, fileExt };
     } finally { if (offers.get(tab.id) === pending) offers.delete(tab.id); }
   }
   if (action.standalone && m.copied === true) {
@@ -442,11 +450,14 @@ const nextNumber = () => counting = counting.catch(() => {}).then(async () => {
   return nameCounter + 1;
 });
 
+const peekNumber = async () => ((await chrome.storage.local.get('nameCounter')).nameCounter || 0) + 1;
+
 // The name from the user's pattern, or null for the usual name. Private windows always use the usual one.
-async function patternName(file, isPrivate) {
+async function patternName(file, isPrivate, preview = false) {
+  if (file.keepName) return null;
   const { naming, namePattern } = await chrome.storage.local.get({ naming: false, namePattern: DEFAULT_PATTERN });
   if (isPrivate || naming !== true) return null;
-  const counter = namePattern.includes('{counter}') ? counterText(await nextNumber()) : '';
+  const counter = namePattern.includes('{counter}') ? counterText(preview ? await peekNumber() : await nextNumber()) : '';
   const { stem, fromPage } = makeName(namePattern, { ...file.parts, ...clockParts(new Date()), counter }, file.screenshot ? 'Screenshot ' : '');
   return stem ? { name: stem + /\.[^.]+$/.exec(file.name)[0], fromPage } : null;
 }
@@ -455,8 +466,9 @@ async function store(tabId, file, incognito, folder = '') {
   try {
     const source = file;
     if (file.convert) {
-      file = await offscreen({ op: 'convert', file });
-      if (!file) throw new Error('Couldn’t make the requested file or a PNG.');
+      const converted = await offscreen({ op: 'convert', file });
+      if (!converted) throw new Error('Couldn’t make the requested file or a PNG.');
+      file = { ...converted, keepName: file.keepName, hideName: file.hideName, cover: file.cover };
     }
     const isPrivate = incognito ?? ((await chrome.tabs.get(tabId).catch(() => null))?.incognito !== false);
     // A shared worker can start a normal-profile download even for a private tab.
@@ -465,11 +477,20 @@ async function store(tabId, file, incognito, folder = '') {
     const destination = !isPrivate && folder ? `${FOLDER}/${folder}` : FOLDER;
     let named = await patternName(file, isPrivate);
     const start = name => chrome.downloads.download({ url, filename: `${destination}/${name}`, conflictAction: 'uniquify', saveAs: false });
+    const ext = /\.[^.]+$/.exec(file.name)?.[0] || '.png';
+    const fallbackName = `image${ext}`;
+    const retryDefault = e => {
+      if (!/filename/i.test(e) || file.name === fallbackName) throw e;
+      return start(fallbackName);
+    };
     const id = await start(named?.name || file.name).catch(e => {
       // A name the browser won't take must not cost the picture.
-      if (!named || !/filename/i.test(e)) throw e;
-      named = null;
-      return start(file.name);
+      if (!/filename/i.test(e)) throw e;
+      if (named) {
+        named = null;
+        return start(file.name).catch(retryDefault);
+      }
+      return retryDefault(e);
     });
     // Compute the fingerprint while the download runs, so saving is not delayed.
     const fpJob = isPrivate ? null : fingerprint(file);
@@ -489,8 +510,9 @@ async function store(tabId, file, incognito, folder = '') {
       actions: [{ label: 'Undo', undo: id }, { label: file.animated ? 'Copy still' : 'Copy', copy: source }] });
     if (dup?.fp) {
       const gone = new Set(dup.goneIds);
+      const hideName = !!(file.cover || file.hideName || named?.fromPage || (!named && file.fromTitle));
       await updateSaved((list, duplicates) => duplicates
-        ? addSavedPicture(list.filter(e => !gone.has(e.id)), { fp: dup.fp, name: named?.fromPage ? '' : savedName, at: Date.now(), id })
+        ? addSavedPicture(list.filter(e => !gone.has(e.id)), { fp: dup.fp, name: hideName ? '' : savedName, at: Date.now(), id })
         : null).catch(() => {});
     }
     return { path: item.filename, ...dup?.match ? { duplicate: { name: dup.match.name, at: dup.match.at } } : {} };

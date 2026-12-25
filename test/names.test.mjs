@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const read = name => fs.readFileSync(new URL(`../extension/${name}`, import.meta.url), 'utf8');
-const { makeName, clockParts, counterText } = new Function(read('names.js') + '; return { makeName, clockParts, counterText };')();
+const { makeName, clockParts, counterText, defaultFileName, cleanCoverName } = new Function(read('names.js') + '; return { makeName, clockParts, counterText, defaultFileName, cleanCoverName };')();
 
 const values = { site: 'example.com', title: 'Red fox', name: 'IMG_2041', description: 'A fox', date: '2026-12-25', time: '09-05-07', counter: '007' };
 const stem = (pattern, more = {}, prefix) => makeName(pattern, { ...values, ...more }, prefix).stem;
@@ -91,4 +91,44 @@ test('says when a name holds text that shows where the picture came from', () =>
 test('writes the date, time and counter in file-safe forms', () => {
   assert.deepEqual(clockParts(new Date(2026, 0, 2, 3, 4, 5)), { date: '2026-01-02', time: '03-04-05' });
   assert.deepEqual([1, 42, 1234].map(counterText), ['001', '042', '1234']);
+});
+
+test('defaultFileName reuses the reserved-name guard and byte limit while keeping normal names exact', () => {
+  for (const bad of ['clock$', 'CLOCK$', 'conin$', 'conout$', 'com1', 'com¹', 'lpt³', 'CON .x', 'nul.txt', 'aux']) {
+    const res = defaultFileName(bad, 'Secret page', 'png');
+    assert.ok(res.name.endsWith('.png'), bad);
+    assertSafe(res.name.replace(/\.png$/, ''));
+    assert.equal(res.fromTitle, false, bad);
+  }
+  const fromBadTitle = defaultFileName('', 'clock$', 'jpg');
+  assert.equal(fromBadTitle.name, 'image clock$.jpg');
+  assert.equal(fromBadTitle.fromTitle, true);
+
+  // Normal names stay exactly as they were.
+  assert.deepEqual(defaultFileName('Red: fox / den?', 'Test page', 'png'), { name: 'Red fox den.png', fromTitle: false });
+  assert.deepEqual(defaultFileName('my_photo-1.png (600×400)', 'Test page', 'png'), { name: 'my_photo-1.png', fromTitle: false });
+  assert.deepEqual(defaultFileName('a', 'Secret page title', 'png'), { name: 'Secret page title.png', fromTitle: true });
+  assert.deepEqual(defaultFileName('image', 'Secret page title', 'webp'), { name: 'Secret page title.webp', fromTitle: true });
+  assert.deepEqual(defaultFileName('', '', 'png'), { name: 'image.png', fromTitle: false });
+
+  // Long emoji names fit the UTF-8 byte limit without splitting a character.
+  for (const unit of ['\u{1F98A}', '\u5C71', 'e\u0301', '\u{1F469}\u{1F3FD}']) {
+    const res = defaultFileName(unit.repeat(120), '', 'png');
+    const base = res.name.replace(/\.png$/, '');
+    assert.ok(base.isWellFormed(), unit);
+    assert.ok(base.length <= 80 && Buffer.byteLength(base) <= 200, `${base.length} chars, ${Buffer.byteLength(base)} bytes`);
+  }
+});
+
+test('cleanCoverName always returns one safe .png component and falls back when empty', () => {
+  assert.equal(cleanCoverName(''), 'Covered image.png');
+  assert.equal(cleanCoverName('   /\\..  '), 'Covered image.png');
+  assert.equal(cleanCoverName('.png'), 'Covered image.png');
+  assert.equal(cleanCoverName(null), 'Covered image.png');
+  assert.equal(cleanCoverName('../../evil/CON: <a>.exe'), 'evil CON a .exe.png');
+  assert.equal(cleanCoverName('clock$'), '_clock$.png');
+  assert.equal(cleanCoverName('My sketch.png'), 'My sketch.png');
+  const long = cleanCoverName('\u{1F98A}'.repeat(100));
+  assert.ok(long.endsWith('.png'));
+  assertSafe(long.replace(/\.png$/, ''));
 });

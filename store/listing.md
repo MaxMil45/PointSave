@@ -72,7 +72,7 @@ PointSave has no account, ads, analytics or server of its own. The developer rec
 • Recent saves shows up to three available files by name and time from the browser’s download records. Only new saves in normal windows are eligible. No extra list is kept.
 • It names the file from its description or the page title. An optional name pattern, off by default, can also use the website, original file name, date, time and a counter. Private windows ignore it. Optional website folders put the top page’s hostname in the folder name and download record. This is off by default. Incognito saves and pages without a hostname always use the plain folder.
 • It downloads the file, and any bigger copies it tries, from the sites that host them. Those requests may include your cookies for those sites. They normally name only the website you were saving from. If a picture has to be fetched again from inside the page, that site's own rules apply, and the request can include the full page address.
-• It stores your settings (whether you agreed, that it has asked you, your file type, folder and name pattern settings, the pattern's counter, and whether to check for repeats) in local browser storage, never synced. When repeat checking is on, it also keeps a small visual fingerprint, file name, date and download number locally for up to 500 saves in normal windows, so it can tell if you already saved a picture. This list contains no page addresses or incognito saves, and keeps no file name if your name pattern uses the website, page title or original name. You can turn this off or clear it with "Forget these" in the popup.
+• It stores your settings (whether you agreed, that it has asked you, your file type, folder and name pattern settings, the pattern's counter, and whether to check for repeats) in local browser storage, never synced. When repeat checking is on, it also keeps a small visual fingerprint, file name, date and download number locally for up to 500 saves in normal windows, so it can tell if you already saved a picture. This list contains no page addresses or incognito saves, and keeps no file name for covered saves, when the default name came from the page title, if you edited the name in the cover or crop dialog, or if your name pattern uses the website, page title or original name. You can turn this off or clear it with "Forget these" in the popup.
 
 WHY IT ASKS FOR ACCESS TO ALL SITES
 A picture can be on any site, and is often stored on another one. This access lets PointSave find it, fetch it and check it. It only saves when you ask.
@@ -81,7 +81,7 @@ Open source under the MIT licence:
 https://github.com/MaxMil45/PointSave
 ```
 
-4,637 characters.
+4,809 characters.
 
 | Store | Limit for this field | Source |
 |---|---|---|
