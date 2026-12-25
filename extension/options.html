@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>PointSave file names</title>
+<link rel="icon" href="icons/32.png">
+<style>
+:root{color-scheme:light dark}body{max-width:560px;margin:0 auto;padding:32px 20px;font:16px/1.5 "Segoe UI",sans-serif;overflow-wrap:break-word}
+h1{font-size:24px;line-height:1.25;margin:0 0 16px}p{margin:0 0 12px}label{display:block}ul{margin:0 0 12px;padding-left:22px}li{margin:0 0 4px}
+input[type=text]{box-sizing:border-box;width:100%;margin:4px 0 8px;padding:8px 10px;font:inherit}
+button{padding:5px 10px;font:inherit;font-size:14px;cursor:pointer}.parts{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}
+.example{margin:0 0 16px;padding:10px 14px;border:1px solid #8886;border-radius:8px}.example output{display:block;font-weight:600}.small{opacity:.8;font-size:14px}
+</style>
+<h1>File names</h1>
+<p><label><input type="checkbox" id="naming"> Build file names from a pattern</label></p>
+<label for="pattern">Pattern</label>
+<input type="text" id="pattern" maxlength="200" spellcheck="false" autocomplete="off" aria-describedby="help">
+<div class="parts" role="group" aria-label="Add a part to the pattern">
+<button type="button" data-part="site">Website</button>
+<button type="button" data-part="title">Page title</button>
+<button type="button" data-part="name">Original name</button>
+<button type="button" data-part="description">Description</button>
+<button type="button" data-part="date">Date</button>
+<button type="button" data-part="time">Time</button>
+<button type="button" data-part="counter">Counter</button>
+</div>
+<div class="example"><span id="state"></span> <output for="pattern naming" id="example"></output></div>
+<p><span id="count"></span> <button type="button" id="reset">Start again at 001</button></p>
+<ul class="small" id="help">
+<li>Original name comes from the picture’s web address. Description is the text the page gives the picture.</li>
+<li>A part with nothing to show is left out.</li>
+<li>Characters a file name can’t hold are removed, and long texts are shortened. The ending, such as .png, stays right.</li>
+<li>If the name is taken, the browser adds a number.</li>
+<li>A screenshot’s name starts with “Screenshot”.</li>
+<li>Private windows always use the usual names.</li>
+<li>A website or page title in a file name also shows in your browser’s list of downloads.</li>
+</ul>
+<script src="names.js"></script>
+<script src="options.js"></script></html>

@@ -147,7 +147,7 @@ test('cap drops oldest entries and undo removal drops only the target id', () =>
 });
 
 // Loads background.js in an isolated VM with stubbed chrome.* APIs to test store() and undo() end-to-end.
-function loadBackground({ fpForUrl, downloadState = () => 'complete' } = {}) {
+function loadBackground({ fpForUrl, downloadState = () => 'complete', rejected = new Set() } = {}) {
   const storage = {};
   const downloads = new Map();
   let nextDl = 1;
@@ -194,6 +194,7 @@ function loadBackground({ fpForUrl, downloadState = () => 'complete' } = {}) {
         const state = downloadState();
         if (state === 'USER_CANCELED') throw new Error('USER_CANCELED');
         const id = nextDl++;
+        if (rejected.has(filename)) throw new Error('Invalid filename');
         const base = filename.split('/').slice(1).join('\\');
         downloads.set(id, { id, url, filename: `C:\\Downloads\\Saved Images\\${base}`, state, fileSize: 1234, exists: true, byExtensionId: 'ext-id', endTime: new Date().toISOString() });
         return id;
@@ -204,7 +205,7 @@ function loadBackground({ fpForUrl, downloadState = () => 'complete' } = {}) {
     }
   };
   const ctx = vm.createContext({
-    chrome, console, crypto, setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); return ms >= 1000 ? timer.unref() : timer; }, clearTimeout, URL, location: { origin: 'chrome-extension://ext-id' },
+    chrome, console, crypto, setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); return ms >= 1000 ? timer.unref() : timer; }, clearTimeout, URL, TextEncoder, location: { origin: 'chrome-extension://ext-id' },
     importScripts: (...files) => { for (const f of files) vm.runInContext(readExt(f), ctx); }
   });
   vm.runInContext(readExt('background.js'), ctx);
@@ -342,4 +343,55 @@ test('store() notifies on repeat, skips gone files, respects incognito, off swit
   assert.ok(silent.path.endsWith('safe.png'));
   assert.equal(toasts.at(-1).title, 'Saved');
   assert.equal(toasts.at(-1).note, '');
+});
+
+const parts = { site: 'example.com', title: 'Secret page title', name: 'IMG_2041', description: 'A fox' };
+const picture = () => ({ url: 'blob:1', name: 'A fox.png', bytes: 1234, w: 160, h: 120, parts });
+const savedAs = r => r.path.split('\\').pop();
+
+test('a name pattern is off by default and leaves the usual names alone', async () => {
+  const fingerprint = fp.fingerprintFromRgba(makeScene(12), 160, 120);
+  const { ctx, storage } = loadBackground({ fpForUrl: () => fingerprint });
+  storage.namePattern = '{title} {counter}';
+  assert.equal(savedAs(await ctx.store(1, picture(), false)), 'A fox.png');
+  assert.equal(storage.nameCounter, undefined);
+  assert.equal(storage.savedPictures[0].name, 'A fox.png');
+});
+
+test('a name pattern numbers saves and keeps site, title and original name out of the repeat list', async () => {
+  const fingerprint = fp.fingerprintFromRgba(makeScene(12), 160, 120);
+  const { ctx, storage, toasts } = loadBackground({ fpForUrl: () => fingerprint });
+  Object.assign(storage, { naming: true, namePattern: '{title} {site} {name} {counter}' });
+  const both = await Promise.all([ctx.store(1, picture(), false), ctx.store(2, picture(), false)]);
+  assert.deepEqual(both.map(savedAs).sort(), ['Secret page title example.com IMG_2041 001.png', 'Secret page title example.com IMG_2041 002.png']);
+  assert.equal(storage.nameCounter, 2);
+  const third = await ctx.store(1, picture(), false);
+  assert.equal(third.duplicate.name, '');
+  assert.match(toasts.at(-1).note, /^Looks like you already have this one, saved on \d+ \w+ \d{4}$/);
+  assert.doesNotMatch(JSON.stringify(storage.savedPictures), /Secret|example|IMG_2041/);
+  // A pattern with none of those keeps the name, as before.
+  storage.namePattern = 'fox {counter}';
+  await ctx.store(1, picture(), false);
+  assert.equal(storage.savedPictures.at(-1).name, 'fox 004.png');
+  // A screenshot says so.
+  assert.equal(savedAs(await ctx.store(1, { ...picture(), screenshot: true }, false)), 'Screenshot fox 005.png');
+});
+
+test('a private window uses the usual name and stores nothing', async () => {
+  const { ctx, storage } = loadBackground({ fpForUrl: () => null });
+  Object.assign(storage, { naming: true, namePattern: '{title} {counter}' });
+  const before = structuredClone(storage);
+  assert.equal(savedAs(await ctx.store(99, picture(), true)), 'A fox.png');
+  assert.deepEqual(storage, before);
+});
+
+test('an empty result or a name the browser refuses falls back to the usual name', async () => {
+  const rejected = new Set(['Saved Images/refused.png']);
+  const { ctx, storage } = loadBackground({ fpForUrl: () => null, rejected });
+  Object.assign(storage, { naming: true, namePattern: '({counter}) {title}' });
+  assert.equal(savedAs(await ctx.store(1, { ...picture(), parts: {} }, false)), '(001).png');
+  storage.namePattern = '{title}';
+  assert.equal(savedAs(await ctx.store(1, { ...picture(), parts: {} }, false)), 'A fox.png');
+  storage.namePattern = 'refused';
+  assert.equal(savedAs(await ctx.store(1, picture(), false)), 'A fox.png');
 });

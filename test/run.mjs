@@ -517,6 +517,52 @@ async function suite(name, exe) {
       report('an embedded picture saves under the top site, without the port', saved.status === 'ok' && path.dirname(saved.path) === path.join(dir, 'localhost'), saved.path);
       await sw.evaluate(() => chrome.storage.local.set({ folders: false }));
     }
+    if (!only || only.includes('names')) {
+      const set = values => sw.evaluate(values => chrome.storage.local.set(values), values);
+      const popup = await popupPage();
+      if (process.env.POINTSAVE_SHOTS) await (await popup.$('body')).screenshot({ path: path.join(process.env.POINTSAVE_SHOTS, 'popup.png') });
+      const opened = browser.waitForTarget(t => t.url().endsWith('/options.html'), { timeout: 10000 });
+      await popup.click('#names');
+      const options = await (await opened).page();
+      await popup.close().catch(() => {});
+      await options.bringToFront();
+      await options.setViewport({ width: 700, height: 860 });
+      await options.waitForFunction(() => document.querySelector('#example').textContent);
+      const example = () => options.$eval('#example', el => el.textContent);
+      const off = await options.$eval('#naming', el => el.checked), usual = await example();
+      await options.click('#naming');
+      await options.$eval('#pattern', el => { el.value = ''; });
+      await options.type('#pattern', '{date} {site}');
+      await options.click('[data-part=counter]');
+      const typed = await options.$eval('#pattern', el => el.value), live = await example();
+      report('the options page starts off, and its example follows the pattern', off === false && usual === 'Red fox in the snow.png' &&
+        typed === '{date} {site} {counter}' && /^\d{4}-\d\d-\d\d example\.com 001\.png$/.test(live), { off, usual, typed, live });
+      if (process.env.POINTSAVE_SHOTS) await options.screenshot({ path: path.join(process.env.POINTSAVE_SHOTS, 'options.png') });
+      await options.close();
+      const saveAs = async (title, pattern, c = 'png') => {
+        await set({ naming: true, namePattern: pattern });
+        await show(page, `${A}/page?c=${c}`);
+        await page.evaluate(title => { document.title = title; }, title);
+        const r = await go();
+        return r.path ? path.relative(dir, r.path) : r.status + ' ' + r.error;
+      };
+      const hostile = await saveAs('..\\..\\evil/CON: <a> "b" | c? * 100% ~x~ \u202Egpj.exe . .', '{title}');
+      report('a hostile title stays one PNG inside the folder', hostile === 'evil CON a b c 100 x gpj.exe.png', hostile);
+      const reserved = await saveAs('nul', '{title}'), again = await saveAs('nul', '{title}');
+      report('a reserved name is changed and a taken name gets a number', reserved === '_nul.png' && again === '_nul (1).png', [reserved, again]);
+      const rtl = await saveAs('\u05E9\u05DC\u05D5\u05DD \u200F\u{1F469}\u200D\u{1F680} \u{1F98A}', '{title}');
+      report('right-to-left and emoji titles save', rtl === '\u05E9\u05DC\u05D5\u05DD \u{1F469}\u{1F680} \u{1F98A}.png', rtl);
+      const long = await saveAs('\u{1F98A}\u5C71'.repeat(300), '{title} {description} {title} {counter}');
+      report('a very long title is shortened and keeps the counter', / 001\.png$/.test(long) && long.length <= 124, long);
+      await set({ format: 'jpg' });
+      const parts = await saveAs('Ignored', '{site} {name} {description} {counter}');
+      report('site, original name, description and counter fill in, with the right ending', parts === 'localhost a Red fox den 002.jpg', parts);
+      await set({ format: 'png', naming: false });
+      await show(page, `${A}/page?c=png`);
+      const plain = path.basename((await go()).path);
+      report('turned off again, the usual name is back', /^Red fox den( \(\d+\))?\.png$/.test(plain), plain);
+      await set({ naming: false, nameCounter: 0 });
+    }
     if (!only || only.includes('choices')) {
       // Four distinct files, plus the first one at half size. The page shows only a black silhouette.
       pages.choices = at('/a.png', 'style="filter:brightness(0)" data-zoom-image="/small.png" data-zoom="/b.png" data-full="/square.png" data-large="/hero.png"');

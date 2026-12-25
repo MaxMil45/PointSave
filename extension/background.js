@@ -1,4 +1,4 @@
-importScripts('larger.js', 'consent.js', 'fingerprint.js');
+importScripts('larger.js', 'consent.js', 'fingerprint.js', 'names.js');
 const FOLDER = 'Saved Images';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -244,7 +244,8 @@ async function run(tab, useMenu, copying) {
   if (!hits.length) return noImage(tabId);
 
   const { format, folders } = await chrome.storage.local.get({ format: 'png', folders: false });
-  const folder = folders === true && tab.incognito === false ? siteFolder(tab.url) : '';
+  const site = siteFolder(tab.url);
+  const folder = folders === true && tab.incognito === false ? site : '';
   const choices = [], previews = [];
   // blob: addresses only exist inside their own page.
   const readInPage = async (hit, urls) => (await Promise.all(urls.map(u => call(tabId, hit.frameId, 'read', u)))).filter(Boolean);
@@ -254,7 +255,9 @@ async function run(tab, useMenu, copying) {
   const attempt = async (hit, shot, only) => {
     const urls = only || [...await readInPage(hit, hit.urls.filter(isBlob)), ...hit.urls.filter(u => !isBlob(u))].slice(0, 8);
     const guesses = only ? [] : larger(urls.find(u => /^https?:/.test(u))).filter(u => !urls.includes(u));
-    const job = { ...hit, urls, guesses, title: hit.title || tab.title, shot, offset: shift(await placeOf(hit.frameId)), viewWidth: top?.width, format, previews };
+    // A retry from inside the page has no address of its own, so keep the one it came from.
+    const from = only && hit.urls.find(u => /^https?:/.test(u));
+    const job = { ...hit, urls, guesses, from, site, pageTitle: top?.title, title: hit.title || tab.title, shot, offset: shift(await placeOf(hit.frameId)), viewWidth: top?.width, format, previews };
     const result = await withReferrer(/^https?:/.test(hit.page) ? hit.page : tab.url, [...urls, ...guesses], () => offscreen({ op: 'process', job }));
     if (result.status === 'unsure') {
       for (const { file, sample } of result.options) {
@@ -399,6 +402,23 @@ async function findEarlier(fp, newPath) {
   } catch { return null; }
 }
 
+// Only a save uses up a counter number, one save at a time.
+let counting = Promise.resolve();
+const nextNumber = () => counting = counting.catch(() => {}).then(async () => {
+  const { nameCounter = 0 } = await chrome.storage.local.get('nameCounter');
+  await chrome.storage.local.set({ nameCounter: nameCounter + 1 });
+  return nameCounter + 1;
+});
+
+// The name from the user's pattern, or null for the usual name. Private windows always use the usual one.
+async function patternName(file, isPrivate) {
+  const { naming, namePattern } = await chrome.storage.local.get({ naming: false, namePattern: DEFAULT_PATTERN });
+  if (isPrivate || naming !== true) return null;
+  const counter = namePattern.includes('{counter}') ? counterText(await nextNumber()) : '';
+  const { stem, fromPage } = makeName(namePattern, { ...file.parts, ...clockParts(new Date()), counter }, file.screenshot ? 'Screenshot ' : '');
+  return stem ? { name: stem + /\.[^.]+$/.exec(file.name)[0], fromPage } : null;
+}
+
 async function store(tabId, file, incognito, folder = '') {
   try {
     const source = file;
@@ -411,7 +431,14 @@ async function store(tabId, file, incognito, folder = '') {
     // Mark only known normal saves on the local blob URL so the popup can safely list them.
     const url = isPrivate ? file.url : file.url + '#saved';
     const destination = !isPrivate && folder ? `${FOLDER}/${folder}` : FOLDER;
-    const id = await chrome.downloads.download({ url, filename: `${destination}/${file.name}`, conflictAction: 'uniquify', saveAs: false });
+    let named = await patternName(file, isPrivate);
+    const start = name => chrome.downloads.download({ url, filename: `${destination}/${name}`, conflictAction: 'uniquify', saveAs: false });
+    const id = await start(named?.name || file.name).catch(e => {
+      // A name the browser won't take must not cost the picture.
+      if (!named || !/filename/i.test(e)) throw e;
+      named = null;
+      return start(file.name);
+    });
     // Compute the fingerprint while the download runs, so saving is not delayed.
     const fpJob = isPrivate ? null : fingerprint(file);
     let item;
@@ -431,7 +458,7 @@ async function store(tabId, file, incognito, folder = '') {
     if (dup?.fp) {
       const gone = new Set(dup.goneIds);
       await updateSaved((list, duplicates) => duplicates
-        ? addSavedPicture(list.filter(e => !gone.has(e.id)), { fp: dup.fp, name: savedName, at: Date.now(), id })
+        ? addSavedPicture(list.filter(e => !gone.has(e.id)), { fp: dup.fp, name: named?.fromPage ? '' : savedName, at: Date.now(), id })
         : null).catch(() => {});
     }
     return { path: item.filename, ...dup?.match ? { duplicate: { name: dup.match.name, at: dup.match.at } } : {} };
