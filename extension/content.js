@@ -892,7 +892,8 @@
       setTimeout(() => { ended = true; host.remove(); }, limit);
       setTimeout(function leave() {
         if (ended || !host.isConnected || toastHost !== host) return;
-        if (copying || Date.now() < leaveAfter || host.matches(':hover, :focus-within')) setTimeout(leave, 500);
+        // A button clicked with the mouse keeps the focus, but nobody is using it any more.
+        if (copying || Date.now() < leaveAfter || host.matches(':hover') || card.querySelector(':focus-visible')) setTimeout(leave, 500);
         else host.remove();
       }, 4000);
     }

@@ -1083,7 +1083,8 @@ async function suite(name, exe) {
 
       // Keyboard focus inside the notice keeps it alive past 15 s, and it goes a few seconds after blur.
       await point(); await go();
-      await toastInfo('focus', 1);
+      await toastInfo('focus', 0);
+      await page.keyboard.press('Tab');
       await wait(16000);
       const stillFocused = await message();
       report('stays visible past 15 s while keyboard focus is inside it', !!stillFocused, stillFocused);
@@ -1105,7 +1106,8 @@ async function suite(name, exe) {
       });
       const m3 = await message();
       if (m3?.rects?.[1]) await page.mouse.click(...m3.rects[1]);
-      await page.mouse.click(5, 5);
+      // The clicked button keeps the focus. That alone must not hold the notice open.
+      await page.mouse.move(5, 5);
       await wait(15800);
       const duringCopy = await message();
       report('stays visible past 15 s while a copy is running', !!duringCopy && duringCopy.text.includes('Copying'), duringCopy);
