@@ -2,7 +2,7 @@
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m?.to !== 'offscreen' || sender.id !== chrome.runtime.id || sender.tab) return;
   if (m.op === 'convert' || m.op === 'preview' || m.op === 'crop') {
-    prepare(m.op, m.file, m.rect).then(reply, () => reply(null));
+    prepare(m.op, m.file, m.rect, m.boxes).then(reply, () => reply(null));
     return true;
   }
   if (m.op === 'copy') {
@@ -307,11 +307,22 @@ async function toPng(pic) {
   return blob;
 }
 
+// Solid boxes replace the pixels themselves, so what was under them is not in the file.
+async function paintBoxes(pic, boxes) {
+  const c = redraw(pic, { x: 0, y: 0, w: pic.width, h: pic.height }), g = c.getContext('2d');
+  g.fillStyle = '#000';
+  for (const b of boxes) g.fillRect(b.x, b.y, b.w, b.h);
+  const covered = await createImageBitmap(c);
+  pic.close();
+  return covered;
+}
+
 // Wait for Save before making a lossy file. Copy always uses the unflattened source.
 const conversion = format => format === 'jpg' || format === 'webp' ? format : null;
-async function prepare(op, file, rect) {
+async function prepare(op, file, rect, boxes = []) {
   if (!file.url.startsWith(`blob:${location.origin}/`)) return null;
-  const source = await (await fetch(file.url)).blob(), pic = await createImageBitmap(source);
+  const source = await (await fetch(file.url)).blob();
+  let pic = await createImageBitmap(source);
   try {
     if (pic.width !== file.w || pic.height !== file.h) return null;
     if (op === 'convert') {
@@ -333,6 +344,7 @@ async function prepare(op, file, rect) {
       c.getContext('2d').drawImage(pic, 0, 0, c.width, c.height);
       return c.toDataURL();
     }
+    if (boxes.length) pic = await paintBoxes(pic, boxes);
     const part = redraw(pic, rect);
     return pack(await toPng(part), file.name, part, { screenshot: true, convert: file.convert });
   } finally { pic.close(); }

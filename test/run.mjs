@@ -280,16 +280,29 @@ async function suite(name, exe) {
         if (probe === 'clipboard') navigator.clipboard.write = async ([item]) => {
           globalThis.written = 'writing';
           const blob = await item.getType('image/png'), pic = await createImageBitmap(blob);
+          globalThis.writtenData = await new Promise(done => { const f = new FileReader(); f.onload = () => done(f.result); f.readAsDataURL(blob); });
           globalThis.written = [blob.type, pic.width, pic.height].join();
           pic.close();
         };
         if (probe === 'synthetic' || probe === 'clipboard') button?.click();
         if (probe === 'focus') button?.focus();
+        if (probe === 'written') return globalThis.writtenData;
+        if (probe === 'editor') {
+          const dialog = root?.querySelector('dialog'), c = dialog?.querySelector('canvas');
+          if (!c) return {};
+          const bounds = c.getBoundingClientRect();
+          const middle = e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+          return { x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height, shot: c.toDataURL(),
+            buttons: Object.fromEntries([...dialog.querySelectorAll('button')].map(b => [b.textContent, middle(b)])),
+            boxes: [...dialog.querySelectorAll('[aria-label^="Cover box"]')].map(e => e.getAttribute('aria-label').match(/\d+/g).slice(1).map(Number)),
+            pressed: dialog.querySelector('[aria-pressed]').getAttribute('aria-pressed'), focus: root.activeElement?.getAttribute('aria-label') || root.activeElement?.textContent,
+            note: [...dialog.querySelectorAll('[role=status]')][1].textContent, size: dialog.querySelector('[role=status]').textContent };
+        }
         if (probe === 'crop') {
           const dialog = root?.querySelector('dialog'), c = dialog?.querySelector('canvas');
           if (!c) return {};
-          dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-          dialog.querySelectorAll('button')[1].click();
+          for (const key of ['Enter', 'b']) dialog.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+          for (const b of dialog.querySelectorAll('button')) b.click();
           const corner = dialog.querySelector('[data-edge=se]').getBoundingClientRect();
           const bounds = c.getBoundingClientRect();
           return { width: c.width, height: c.height, pixels: c.getContext('2d').getImageData(0, 1, 199, 150).data.reduce((sum, b) => (sum * 31 + b) >>> 0, 0), size: dialog.querySelector('[role=status]').textContent,
@@ -418,6 +431,200 @@ async function suite(name, exe) {
       if (direct.at) await page.mouse.click(...direct.at);
       const done = await waitForToast('Screenshot saved');
       report('Save screenshot still takes one click', count() === before + 2 && (await size()).join() === '300,200', done);
+    }
+    if (!only || only.includes('cover')) {
+      const count = () => fs.readdirSync(dir).length;
+      const records = () => sw.evaluate(async () => (await chrome.downloads.search({})).length);
+      const last = () => sw.evaluate(async () => (await chrome.downloads.search({ state: 'complete', orderBy: ['-endTime'], limit: 1 }))[0]?.filename);
+      const editor = () => toastInfo('editor');
+      const open = async (copying = false, c = 'tainted') => {
+        await show(page, `${A}/page?c=${c}`);
+        await go(copying);
+        const offer = await toastInfo('synthetic', 1);
+        if (offer.labels?.[1] !== 'Crop') return {};
+        await page.mouse.click(...offer.at);
+        for (let i = 0; i < 30; i++) {
+          await wait(100);
+          const e = await editor();
+          if (e.shot) return e;
+        }
+        return {};
+      };
+      // Drags over the preview, from and to fractions of its width and height.
+      const drag = async (e, x1, y1, x2, y2) => {
+        await page.mouse.move(e.x + e.w * x1, e.y + e.h * y1); await page.mouse.down();
+        await page.mouse.move(e.x + e.w * x2, e.y + e.h * y2, { steps: 4 }); await page.mouse.up();
+      };
+      // Every pixel: black inside a box, and exactly the screenshot's own everywhere else.
+      const pixels = (shot, result, boxes, crop = [0, 0]) => page.evaluate(async (shot, result, boxes, crop) => {
+        const read = async url => {
+          const img = new Image(); img.src = url; await img.decode();
+          const g = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d');
+          g.drawImage(img, 0, 0);
+          return { w: img.width, h: img.height, d: g.getImageData(0, 0, img.width, img.height).data };
+        };
+        const a = await read(shot), b = await read(result), out = { size: [b.w, b.h], covered: 0, showing: 0, changed: 0 };
+        for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
+          const i = 4 * (y * b.w + x), j = 4 * ((y + crop[1]) * a.w + x + crop[0]);
+          if (boxes.some(([w, h, left, top]) => x + crop[0] >= left && x + crop[0] < left + w && y + crop[1] >= top && y + crop[1] < top + h)) {
+            out.covered++;
+            if (b.d[i] || b.d[i + 1] || b.d[i + 2] || b.d[i + 3] !== 255) out.showing++;
+          } else if (b.d[i] !== a.d[j] || b.d[i + 1] !== a.d[j + 1] || b.d[i + 2] !== a.d[j + 2]) out.changed++;
+        }
+        return out;
+      }, shot, result, boxes, crop);
+      // JPEG softens the edges of anything, so compare with a JPG made from a picture that was black there to begin with.
+      // If nothing under a box reached the file, the two decode to the same pixels.
+      const jpegDiffers = (shot, result, boxes) => page.evaluate(async (shot, result, boxes) => {
+        const load = async url => { const img = new Image(); img.src = url; await img.decode(); return img; };
+        const draw = img => { const g = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d'); g.drawImage(img, 0, 0); return g; };
+        const expected = draw(await load(shot));
+        for (const [w, h, x, y] of boxes) expected.fillRect(x, y, w, h);
+        const read = async url => { const g = draw(await load(url)); return g.getImageData(0, 0, g.canvas.width, g.canvas.height).data; };
+        const a = await read(expected.canvas.toDataURL('image/jpeg', 0.92)), b = await read(result);
+        return a.length === b.length ? a.reduce((n, v, i) => n + (v !== b[i]), 0) : -1;
+      }, shot, result, boxes);
+      const area = boxes => boxes.reduce((n, [w, h]) => n + w * h, 0);
+      const file = async () => { const f = await last(); return `data:image/${f.endsWith('.jpg') ? 'jpeg' : 'png'};base64,${fs.readFileSync(f).toString('base64')}`; };
+      // Where a button is now.
+      const click = async label => page.mouse.click(...(await editor()).buttons[label]);
+      const press = async (key, ...held) => { for (const h of held) await page.keyboard.down(h); await page.keyboard.press(key); for (const h of held) await page.keyboard.up(h); };
+
+      // Mouse and keyboard boxes, an undone one, then a smaller crop.
+      let before = count();
+      const start = await open();
+      if (start.shot) {
+        await click('Cover details');
+        await drag(start, 0.1, 0.1, 0.4, 0.3);
+        await drag(start, 0.6, 0.6, 0.7, 0.9);
+        await press('z', 'Control');
+        const undone = await editor();
+        report('a dragged box is added, and Ctrl+Z takes the last one back', undone.pressed === 'true' && undone.boxes.length === 1 && undone.note === 'Cover box removed. 1 left.', undone.boxes);
+        await press('Escape');
+        const left = await editor();
+        report('Escape leaves cover mode and keeps the editor and its box', left.pressed === 'false' && left.boxes?.length === 1, left.pressed);
+        await press('b');
+        const draft = await editor();
+        if (process.env.POINTSAVE_SHOTS) await page.screenshot({ path: path.join(process.env.POINTSAVE_SHOTS, 'cover-keyboard.png') });
+        for (let i = 0; i < 5; i++) await press('ArrowRight');
+        await press('ArrowDown', 'Shift'); await press('ArrowRight', 'Control');
+        await press('Enter');
+        const placed = await editor();
+        report('B, the arrows and Enter place a box without saving', draft.focus?.startsWith('New cover box') && placed.boxes.length === 2 &&
+          placed.pressed === 'false' && placed.focus?.startsWith('Selection') && count() === before, { draft: draft.focus, boxes: placed.boxes });
+        await click('Undo box');
+        const [beforeX, beforeY] = (await editor()).buttons.Cancel;
+        await click('Cover details');
+        const [afterX, afterY] = (await editor()).buttons.Cancel;
+        report('switching cover mode leaves the buttons where they were', beforeX === afterX && beforeY === afterY, [beforeX, beforeY, afterX, afterY]);
+        await click('Cover details');
+        // The bottom right handle.
+        await drag(start, 1, 1, 0.7, 0.8);
+        const moved = await editor();
+        report('a drag without Cover details still changes the crop, not the boxes', moved.boxes.length === 1 && moved.size !== '300 × 200 px', moved.size);
+        await press('Escape');
+      }
+      const again = await open();
+      if (again.shot) {
+        await click('Cover details');
+        await drag(again, 0.1, 0.1, 0.4, 0.3);
+        await click('Cover details');
+        await press('b'); await press('ArrowRight', 'Control'); await press('Enter');
+        // Narrow the selection from the left and top, so the crop doesn't start at the corner.
+        for (let i = 0; i < 20; i++) await press('ArrowLeft', 'Shift');
+        for (let i = 0; i < 20; i++) await press('ArrowRight');
+        for (let i = 0; i < 10; i++) await press('ArrowUp', 'Shift');
+        for (let i = 0; i < 10; i++) await press('ArrowDown');
+        const ready = await editor();
+        if (process.env.POINTSAVE_SHOTS) await page.screenshot({ path: path.join(process.env.POINTSAVE_SHOTS, 'cover-editor.png') });
+        await press('Enter');
+        await waitForToast('Screenshot saved');
+        const seen = count() === before + 1 && await pixels(again.shot, await file(), ready.boxes, [20, 10]);
+        report('the saved crop has solid black where the boxes were and is otherwise unchanged', ready.size === '280 × 190 px' && ready.boxes.length === 2 &&
+          seen.size?.join() === '280,190' && seen.covered > 1000 && seen.showing === 0 && seen.changed === 0, { seen, boxes: ready.boxes, size: ready.size });
+        if (process.env.POINTSAVE_SHOTS && seen) fs.copyFileSync(await last(), path.join(process.env.POINTSAVE_SHOTS, 'cover-saved.png'));
+      } else report('the crop editor opens', false);
+
+      // Copying: no file, and the clipboard gets the covered pixels.
+      before = count();
+      const made = await records();
+      const copying = await open(true);
+      if (copying.shot) {
+        await click('Cover details');
+        await drag(copying, 0.2, 0.2, 0.7, 0.6);
+        const ready = await editor();
+        await toastInfo('clipboard', 0);
+        await click('Copy screenshot');
+        const done = await waitForToast('Copied');
+        const seen = await pixels(copying.shot, await toastInfo('written'), ready.boxes);
+        report('the copied crop has the same solid boxes and saves no file', done.text?.startsWith('Copied') && seen.covered === area(ready.boxes) &&
+          seen.showing === 0 && seen.changed === 0 && count() === before && await records() === made, { seen, text: done.text });
+        if (done.at) await page.mouse.click(...done.at);
+        await waitForToast('Screenshot saved');
+        const kept = count() === before + 1 && await pixels(copying.shot, await file(), ready.boxes);
+        report('Save after Copy saves the covered picture', kept.showing === 0 && kept.changed === 0 && kept.covered === area(ready.boxes), kept);
+      } else report('Crop is offered when copying', false);
+
+      // A clipboard that says no, then the keyboard, with the file type set to JPG.
+      await sw.evaluate(() => chrome.storage.local.set({ format: 'jpg' }));
+      before = count();
+      const refused = await open(true);
+      if (refused.shot) {
+        await press('b'); await press('Enter');
+        const ready = await editor();
+        await toastInfo('reject');
+        await press('Enter');
+        let after = {};
+        for (let i = 0; i < 30 && !/blocked/.test(after.note); i++) { await wait(100); after = await editor(); }
+        report('a refused copy keeps the editor and its boxes', /blocked/.test(after.note) && after.boxes.length === 1 && count() === before, after.note);
+        await click('Save screenshot');
+        await waitForToast('Screenshot saved');
+        const differs = count() === before + 1 && await jpegDiffers(refused.shot, await file(), ready.boxes);
+        report('a JPG made from it is made from the covered pixels', (await last()).endsWith('.jpg') && differs === 0, differs);
+      } else report('the crop editor opens again', false);
+      await sw.evaluate(() => chrome.storage.local.set({ format: 'png' }));
+
+      // A new box still being moved is black on screen, so Save covers it too.
+      before = count();
+      const unplaced = await open();
+      if (unplaced.shot) {
+        await press('b');
+        await click('Save screenshot');
+        await waitForToast('Screenshot saved');
+        const seen = count() === before + 1 && await pixels(unplaced.shot, await file(), [[100, 33, 100, 83]]);
+        report('a box not yet placed is covered when Save is clicked', seen.covered === 3300 && seen.showing === 0 && seen.changed === 0, seen);
+      } else report('the crop editor opens once more', false);
+
+      // A large screenshot gets a smaller preview. Give this one a half size preview to stand in for that.
+      await sw.evaluate(() => {
+        const real = globalThis.realOffscreen = offscreen;
+        offscreen = async m => {
+          const out = await real(m);
+          if (m.op !== 'preview') return out;
+          const pic = await createImageBitmap(await (await fetch(out)).blob()), half = new OffscreenCanvas(pic.width / 2, pic.height / 2);
+          half.getContext('2d').drawImage(pic, 0, 0, half.width, half.height);
+          const bytes = new Uint8Array(await (await half.convertToBlob()).arrayBuffer());
+          return 'data:image/png;base64,' + btoa(String.fromCharCode(...bytes));
+        };
+      });
+      before = count();
+      const large = await open();
+      if (large.shot) {
+        await click('Cover details');
+        await drag(large, 0.25, 0.25, 0.5, 0.5);
+        const ready = await editor();
+        await press('Enter');
+        await waitForToast('Screenshot saved');
+        const [w, h, x, y] = ready.boxes[0] || [];
+        const seen = count() === before + 1 && await pixels(await file(), await file(), ready.boxes);
+        report('with a smaller preview the box still lands where it was drawn', seen.size?.join() === '300,200' && seen.showing === 0 &&
+          Math.abs(x - 75) < 3 && Math.abs(y - 50) < 3 && Math.abs(w - 75) < 4 && Math.abs(h - 50) < 4, { seen, boxes: ready.boxes });
+      } else report('the crop editor opens with a smaller preview', false);
+      await sw.evaluate(() => { offscreen = globalThis.realOffscreen; });
+
+      // Only the worker's own check: a box that makes no sense must stop the save, not be dropped.
+      const bad = await sw.evaluate(() => [[{ x: 0.5, y: 0, w: 1, h: 1 }], [{ x: 999, y: 0, w: 1, h: 1 }], 'box', [null]].map(boxes => coverRects({ w: 300, h: 200 }, boxes)));
+      report('a box that makes no sense stops the save', bad.every(b => b === null), bad);
     }
     if (!only || only.includes('copyCommand')) {
       const records = () => sw.evaluate(async () => (await chrome.downloads.search({})).length);

@@ -39,7 +39,19 @@ function cropRect(file, rect) {
   return w > 0 && h > 0 ? { x, y, w, h } : null;
 }
 
-const cropButton = (file, folder) => ({ label: 'Crop', crop: file, folder });
+// Every box must make sense, or nothing is kept: a box quietly dropped would leave its detail showing.
+function coverRects(file, boxes = []) {
+  const out = Array.isArray(boxes) && boxes.map(b => cropRect(file, b));
+  return out && out.every(Boolean) ? out : null;
+}
+
+// Keeps a crop editor's actions until it expires.
+function hold(tabId, actions, until) {
+  offers.set(tabId, actions);
+  setTimeout(() => { if (offers.get(tabId) === actions) offers.delete(tabId); }, until - Date.now());
+}
+
+const cropButton = (file, folder, copying) => ({ label: 'Crop', crop: file, folder, copying });
 async function handleAction(tab, actions, action, m, documentId) {
   if (!await agreed() || actions !== offers.get(tab.id)) return null;
   if (action.crop) {
@@ -50,24 +62,31 @@ async function handleAction(tab, actions, action, m, documentId) {
     offers.set(tab.id, pending);
     try {
       if (action.documentId) {
-        if (m.op === 'saveCrop') {
-          const rect = cropRect(file, m.rect);
-          if (!rect) return null;
-          const part = await offscreen({ op: 'crop', file, rect });
+        if (m.op === 'saveCrop' || m.op === 'copyCrop') {
+          const rect = cropRect(file, m.rect), boxes = coverRects(file, m.boxes);
+          if (!rect || !boxes) return null;
+          const part = await offscreen({ op: 'crop', file, rect, boxes });
           if (!part || !await agreed() || offers.get(tab.id) !== pending) return null;
-          offers.delete(tab.id);
-          await store(tab.id, part, tab.incognito, action.folder);
-          return true;
+          if (m.op === 'saveCrop') {
+            offers.delete(tab.id);
+            await store(tab.id, part, tab.incognito, action.folder);
+            return true;
+          }
+          const copied = await offscreen({ op: 'copy', file: part });
+          if (!copied || !await agreed() || offers.get(tab.id) !== pending) return null;
+          // The editor stays usable in case the clipboard says no. The second action is for when it says yes.
+          const editor = { ...action, token: crypto.randomUUID() };
+          const done = { token: crypto.randomUUID(), copy: part, standalone: true, folder: action.folder };
+          hold(tab.id, [editor, done], action.until);
+          return { ...copied, token: editor.token, done: done.token };
         }
         if (m.op !== 'refreshCrop') return null;
       } else if (m.op !== 'openCrop' || !documentId) return null;
       const preview = action.documentId ? null : await offscreen({ op: 'preview', file });
       if ((!action.documentId && !preview) || !await agreed() || offers.get(tab.id) !== pending) return null;
       const token = crypto.randomUUID(), until = action.until || Date.now() + 120000;
-      const next = [{ ...action, token, documentId, until }];
-      offers.set(tab.id, next);
-      setTimeout(() => { if (offers.get(tab.id) === next) offers.delete(tab.id); }, until - Date.now());
-      return { preview, w: file.w, h: file.h, token };
+      hold(tab.id, [{ ...action, token, documentId, until }], until);
+      return { preview, w: file.w, h: file.h, token, copying: !!action.copying };
     } finally { if (offers.get(tab.id) === pending) offers.delete(tab.id); }
   }
   if (action.standalone && m.copied === true) {
@@ -75,7 +94,7 @@ async function handleAction(tab, actions, action, m, documentId) {
     return toast(tab.id, { tone: 'good', title: 'Copied', thumb: file.thumb,
       detail: `${file.animated ? 'Still PNG' : 'PNG'} · ${file.w} × ${file.h}. No file saved.`,
       actions: [{ label: file.screenshot ? 'Save screenshot' : 'Save', file, folder: action.folder },
-        ...(file.screenshot ? [cropButton(file, action.folder)] : [])] });
+        ...(file.screenshot ? [cropButton(file, action.folder, true)] : [])] });
   }
   if (action.copy) return offscreen({ op: 'copy', file: action.copy });
   offers.delete(tab.id);
@@ -322,7 +341,7 @@ async function run(tab, useMenu, copying) {
   const verb = copying ? 'Copy' : 'Save';
   const offer = (file, label) => copying ? { label, copy: file, standalone: true, folder } : { label, file, folder };
   const shotAction = r.screenshot ? [offer(r.screenshot, `${verb} screenshot`)] : [];
-  if (r.screenshot && !copying) shotAction.push(cropButton(r.screenshot, folder));
+  if (r.screenshot) shotAction.push(cropButton(r.screenshot, folder, copying));
   if (r.status === 'ok') {
     if (!copying) return { ...r, ...await store(tabId, r.file, tab.incognito, folder) };
     if (!main) return { status: 'none' };
