@@ -183,11 +183,11 @@ async function suite(name, exe) {
     const target = await browser.waitForTarget(t => t.type() === 'service_worker' && t.url().endsWith('background.js'), { timeout: 15000 });
     const sw = await target.worker();
     await agree(browser);
-    const go = (copying = false) => sw.evaluate(async copying => {
+    const go = (copying = false, covering = false) => sw.evaluate(async (copying, covering) => {
       const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      const r = await saveFromTab(t, false, copying);
+      const r = await saveFromTab(t, false, copying, covering);
       return { status: r.status, path: r.path, w: r.file?.w, h: r.file?.h, shot: !!r.screenshot, error: r.error, report: r.report };
-    }, copying);
+    }, copying, covering);
     const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 
     const check = async (label, c, zoom = 1) => {
@@ -274,7 +274,9 @@ async function suite(name, exe) {
     const toastInfo = (probe = null, index = 0) => sw.evaluate(async (probe, index) => {
       const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       return (await chrome.scripting.executeScript({ target: { tabId: t.id }, args: [probe, index], func: (probe, index) => {
-        const root = [...document.documentElement.children].map(e => e instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(e)).find(r => r?.querySelector('[role=status]'));
+        // On a bare SVG page our element sits inside a foreignObject.
+        const root = [...document.documentElement.children].map(e => e.localName === 'foreignObject' ? e.firstElementChild : e)
+          .map(e => e instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(e)).find(r => r && r.querySelector('[role=status]'));
         const buttons = [...root?.querySelectorAll('button') || []], button = buttons[index];
         if (probe === 'reject') navigator.clipboard.write = async () => { throw new DOMException('Needs a click', 'NotAllowedError'); };
         if (probe === 'clipboard') navigator.clipboard.write = async ([item]) => {
@@ -626,6 +628,111 @@ async function suite(name, exe) {
       const bad = await sw.evaluate(() => [[{ x: 0.5, y: 0, w: 1, h: 1 }], [{ x: 999, y: 0, w: 1, h: 1 }], 'box', [null]].map(boxes => coverRects({ w: 300, h: 200 }, boxes)));
       report('a box that makes no sense stops the save', bad.every(b => b === null), bad);
     }
+    if (!only || only.includes('coverPicture')) {
+      const count = () => fs.readdirSync(dir).length;
+      const editor = () => toastInfo('editor');
+      const open = async c => {
+        await show(page, c === 'svgdoc' ? `${A}/v.svg` : `${A}/page?c=${c}`);
+        await go(false, true);
+        for (let i = 0; i < 30; i++) { const e = await editor(); if (e.shot) return e; await wait(100); }
+        return {};
+      };
+      const drag = async (e, x1, y1, x2, y2) => {
+        await page.mouse.move(e.x + e.w * x1, e.y + e.h * y1); await page.mouse.down();
+        await page.mouse.move(e.x + e.w * x2, e.y + e.h * y2, { steps: 4 }); await page.mouse.up();
+      };
+      const click = async label => page.mouse.click(...(await editor()).buttons[label]);
+      const saved = async () => {
+        await waitForToast('Saved');
+        const f = await sw.evaluate(async () => (await chrome.downloads.search({ state: 'complete', orderBy: ['-endTime'], limit: 1 }))[0]?.filename);
+        return { file: f, bytes: fs.readFileSync(f), text: (await toastInfo()).text };
+      };
+      // Reads the saved file: every pixel in a box must be black, every other one the same as in the original.
+      const compare = (original, result, boxes) => page.evaluate(async (original, result, boxes) => {
+        const read = async data => {
+          const pic = await createImageBitmap(await (await fetch(data)).blob());
+          const g = new OffscreenCanvas(pic.width, pic.height).getContext('2d'); g.drawImage(pic, 0, 0);
+          return { w: pic.width, h: pic.height, d: g.getImageData(0, 0, pic.width, pic.height).data };
+        };
+        const a = await read(original), b = await read(result), out = { size: [b.w, b.h].join(), covered: 0, showing: 0, changed: 0 };
+        for (let i = 0; i < b.d.length; i += 4) {
+          const x = i / 4 % b.w, y = Math.floor(i / 4 / b.w);
+          if (boxes.some(([w, h, left, top]) => x >= left && x < left + w && y >= top && y < top + h)) {
+            out.covered++;
+            if (b.d[i] || b.d[i + 1] || b.d[i + 2] || b.d[i + 3] !== 255) out.showing++;
+          } else if ([0, 1, 2, 3].some(j => a.d[i + j] !== b.d[i + j])) out.changed++;
+        }
+        return out;
+      }, original, `data:image/png;base64,${result.toString('base64')}`, boxes);
+      const data = (name, type) => `data:image/${type};base64,${files[name].toString('base64')}`;
+      const chunks = b => { const out = []; for (let i = 8; i < b.length; i += 12 + b.readUInt32BE(i)) out.push(b.toString('latin1', i + 4, i + 8)); return out; };
+
+      // A JPG with a hidden comment, saved as Original file: the covered picture must be a clean PNG.
+      const secret = Buffer.from('Jane Example, account 12345678');
+      const plain = files['a.jpg'];
+      files['hidden.jpg'] = Buffer.concat([plain.subarray(0, 2), Buffer.from([0xff, 0xfe, 0, secret.length + 2]), secret, plain.subarray(2)]);
+      pages.hidden = at('/hidden.jpg');
+      await sw.evaluate(() => chrome.storage.local.set({ format: 'original' }));
+      const before = count(), start = await open('hidden');
+      if (start.shot) {
+        report('the picture opens ready to cover, and nothing is saved yet', start.pressed === 'true' && start.size === '600 × 400 px' && !start.boxes.length && count() === before, start.size);
+        await page.keyboard.press('Enter'); await wait(300);
+        const asked = await editor();
+        report('saving with nothing covered asks first', asked.note?.startsWith('Nothing is covered yet') && count() === before, asked.note);
+        await drag(start, 0.1, 0.1, 0.3, 0.3); await drag(start, 0.5, 0.5, 0.6, 0.6);
+        const two = await editor();
+        await click('Clear boxes');
+        const none = await editor();
+        report('Clear boxes removes every box', two.boxes.length === 2 && !none.boxes.length && none.pressed === 'true', [two.boxes, none.boxes]);
+        await drag(start, 0.1, 0.1, 0.4, 0.3);
+        await page.keyboard.press('b'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('Enter');
+        const ready = await editor();
+        if (process.env.POINTSAVE_SHOTS) await page.screenshot({ path: path.join(process.env.POINTSAVE_SHOTS, 'cover-picture.png') });
+        await page.keyboard.press('Enter');
+        const s = await saved(), seen = await compare(data('hidden.jpg', 'jpeg'), s.bytes, ready.boxes);
+        report('the saved picture is solid black under the boxes, full size, and the same everywhere else', ready.boxes.length === 2 && count() === before + 1 &&
+          seen.size === '600,400' && seen.covered > 1000 && seen.showing === 0 && seen.changed === 0, { seen, boxes: ready.boxes });
+        report('it is a PNG without the hidden text, and says why', s.file.endsWith('.png') && !s.bytes.includes('Jane') && !s.bytes.includes('12345678') &&
+          chunks(s.bytes).every(c => ['IHDR', 'sRGB', 'IDAT', 'IEND'].includes(c)) && s.text.includes('Covered pictures are PNG files'), [s.file, chunks(s.bytes), s.text]);
+        const stored = await sw.evaluate(async () => JSON.stringify(await chrome.storage.local.get()));
+        report('no picture is kept in storage', !stored.includes('data:') && !stored.includes('blob:'), stored.slice(0, 200));
+      } else report('the picture opens to be covered', false, start);
+      await sw.evaluate(() => chrome.storage.local.set({ format: 'png' }));
+
+      // An animation, and an SVG opened on its own.
+      for (const [c, says, width] of [['gif', 'animated', '192'], ['svgdoc', 'SVG drawing', '2048']]) {
+        const n = count(), e = await open(c);
+        if (!e.shot) { report(`${c} opens to be covered`, false, await toastInfo()); continue; }
+        const told = (await toastInfo()).text;
+        await drag(e, 0.2, 0.2, 0.6, 0.6);
+        const { boxes } = await editor();
+        await page.keyboard.press('Enter');
+        // An SVG page has no body to read the pixels with.
+        const s = await saved();
+        if (c === 'svgdoc') await page.goto(`${A}/page?c=png`);
+        const seen = await compare(`data:image/png;base64,${s.bytes.toString('base64')}`, s.bytes, boxes);
+        report(`${c} says that it becomes a PNG, and is covered`, told.includes(says) && s.file.endsWith('.png') && !chunks(s.bytes).includes('acTL') &&
+          seen.size.startsWith(width) && seen.covered > 100 && seen.showing === 0 && count() === n + 1, { told, seen });
+      }
+
+      // A picture that needs a question first: its buttons lead to the editor, never to a save.
+      const n = count();
+      await show(page, `${A}/page?c=tainted`);
+      await go(false, true);
+      const offered = await toastInfo();
+      report('when the file is unavailable only covering is offered', offered.labels?.join() === 'Cover screenshot' && count() === n, offered);
+
+      // If the covered picture can't be made, nothing is saved and the user is told.
+      const e = await open('png');
+      if (e.shot) {
+        await drag(e, 0.2, 0.2, 0.6, 0.6);
+        await sw.evaluate(() => { const real = globalThis.realOffscreen = offscreen; offscreen = m => m.op === 'crop' ? Promise.resolve(null) : real(m); });
+        await page.keyboard.press('Enter');
+        const told = await waitForToast("Couldn't cover");
+        await sw.evaluate(() => { offscreen = globalThis.realOffscreen; });
+        report('a failure saves nothing and says so', told.text?.includes('Nothing was saved') && count() === n, told);
+      } else report('a PNG opens to be covered', false, e);
+    }
     if (!only || only.includes('copyCommand')) {
       const records = () => sw.evaluate(async () => (await chrome.downloads.search({})).length);
       const count = await records(), n = fs.readdirSync(dir).length;
@@ -633,9 +740,9 @@ async function suite(name, exe) {
       const keys = await popup.evaluate(() => [...document.querySelectorAll('kbd')].map(k => k.textContent));
       const shortcuts = await sw.evaluate(async () => {
         const commands = await chrome.commands.getAll();
-        return ['save-image', 'copy-image'].map(name => commands.find(c => c.name === name)?.shortcut ?? null);
+        return ['save-image', 'copy-image', 'cover-image'].map(name => commands.find(c => c.name === name)?.shortcut ?? null);
       });
-      report('the popup shows both shortcut assignments', shortcuts.every(s => s !== null) &&
+      report('the popup shows every shortcut assignment', shortcuts.every(s => s !== null) &&
         keys.join() === shortcuts.map(s => s || 'no shortcut set').join(), { keys, shortcuts });
       await popup.close();
       await show(page, `${A}/page?c=webp`);

@@ -346,8 +346,8 @@ async function prepare(op, file, rect, boxes = []) {
       return pack(blob, file.name.replace(/\.[^.]+$/, '.' + (encoded ? format : 'png')), pic,
         { screenshot: file.screenshot, cut: file.cut, fallback, parts: file.parts });
     }
-    // Only the previously clipped picture is available here, never the full tab.
-    if (!file.screenshot) return null;
+    // Only the previously clipped picture is available here, never the full tab. Or a picture the user asked to cover.
+    if (!file.screenshot && !file.cover) return null;
     if (op === 'preview') {
       const k = Math.min(1, 1200 / Math.max(file.w, file.h));
       const c = canvas(Math.max(1, Math.round(file.w * k)), Math.max(1, Math.round(file.h * k)));
@@ -356,7 +356,8 @@ async function prepare(op, file, rect, boxes = []) {
     }
     if (boxes.length) pic = await paintBoxes(pic, boxes);
     const part = redraw(pic, rect);
-    return pack(await toPng(part), file.name, part, { screenshot: true, convert: file.convert, parts: file.parts });
+    // The new file is made from these pixels alone, so nothing else from the original comes along.
+    return pack(await toPng(part), file.name, part, { screenshot: file.screenshot, convert: file.convert, fallback: file.fallback, parts: file.parts });
   } finally { pic.close(); }
 }
 
@@ -373,8 +374,10 @@ async function output(job, c) {
   const parts = nameParts(job, c.url);
   if (job.tint) {
     const pic = redraw(c.pic, { x: 0, y: 0, w: c.w, h: c.h }, job.tint);
-    return pack(await toPng(pic), fileName(job, 'png'), pic, { convert: conversion(job.format), parts });
+    return pack(await toPng(pic), fileName(job, 'png'), pic, { cover: job.cover, source: type, convert: conversion(job.format), parts });
   }
+  // To be covered: always a plain PNG of what was decoded, never the file itself. It keeps one frame of an animation.
+  if (job.cover) return pack(await toPng(c.pic), fileName(job, 'png'), c.pic, { cover: true, source: c.animated ? 'animated' : type, parts });
   if (c.animated || job.format === 'original' || type === job.format)
     return pack(blob, fileName(job, type), c.pic, { animated: !!c.animated, parts });
   const convert = conversion(job.format);
@@ -558,7 +561,7 @@ async function pick(job, report, failed, opened) {
 {
     const sx = best.w / best.drawn.w, sy = best.h / best.drawn.h;
     const part = redraw(best.pic, { x: (shown.x - best.drawn.x) * sx, y: (shown.y - best.drawn.y) * sy, w: shown.w * sx, h: shown.h * sy });
-    return { status: 'ok', file: pack(await toPng(part), fileName(job, 'png'), part, { cut: true, convert: conversion(job.format), parts: nameParts(job, best.url) }) };
+    return { status: 'ok', file: pack(await toPng(part), fileName(job, 'png'), part, { cut: true, cover: job.cover, source: best.animated ? 'animated' : best.type, convert: conversion(job.format), parts: nameParts(job, best.url) }) };
   }
   return { status: low ? 'low' : 'ok', soft, file: await output(job, best) };
 }
