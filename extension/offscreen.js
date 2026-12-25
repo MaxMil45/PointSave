@@ -268,6 +268,16 @@ function fileName(job, ext) {
   return `${n}.${ext}`;
 }
 
+// The file's own name in its web address, if it has one.
+function addressName(url) {
+  if (!/^https?:/.test(url) || !URL.canParse(url)) return '';
+  let last = new URL(url).pathname.split('/').filter(Boolean).pop() || '';
+  try { last = decodeURIComponent(last); } catch { /* keep it as written */ }
+  return last.replace(/\.(png|jpe?g|webp|avif|gif|svg|bmp|ico)$/i, '');
+}
+// What a file name pattern can be built from. Nothing here is stored.
+const nameParts = (job, url) => ({ site: job.site, title: job.pageTitle, name: url ? addressName(url) || addressName(job.from) : '', description: job.name });
+
 function pack(blob, name, pic, extra) {
   const url = URL.createObjectURL(blob);
   setTimeout(() => URL.revokeObjectURL(url), 180000);
@@ -334,7 +344,7 @@ async function prepare(op, file, rect, boxes = []) {
       const fallback = encoded ? '' : (big ? `Too large for ${label}.` : `Couldn’t make a ${label} file.`) + ' Saved a PNG instead.';
       const blob = encoded || (source.type === 'image/png' ? source : await toPng(pic));
       return pack(blob, file.name.replace(/\.[^.]+$/, '.' + (encoded ? format : 'png')), pic,
-        { screenshot: file.screenshot, cut: file.cut, fallback });
+        { screenshot: file.screenshot, cut: file.cut, fallback, parts: file.parts });
     }
     // Only the previously clipped picture is available here, never the full tab.
     if (!file.screenshot) return null;
@@ -346,7 +356,7 @@ async function prepare(op, file, rect, boxes = []) {
     }
     if (boxes.length) pic = await paintBoxes(pic, boxes);
     const part = redraw(pic, rect);
-    return pack(await toPng(part), file.name, part, { screenshot: true, convert: file.convert });
+    return pack(await toPng(part), file.name, part, { screenshot: true, convert: file.convert, parts: file.parts });
   } finally { pic.close(); }
 }
 
@@ -360,18 +370,19 @@ function redraw(pic, r, tint) {
 
 async function output(job, c) {
   let { blob, type } = c;
+  const parts = nameParts(job, c.url);
   if (job.tint) {
     const pic = redraw(c.pic, { x: 0, y: 0, w: c.w, h: c.h }, job.tint);
-    return pack(await toPng(pic), fileName(job, 'png'), pic, { convert: conversion(job.format) });
+    return pack(await toPng(pic), fileName(job, 'png'), pic, { convert: conversion(job.format), parts });
   }
   if (c.animated || job.format === 'original' || type === job.format)
-    return pack(blob, fileName(job, type), c.pic, { animated: !!c.animated });
+    return pack(blob, fileName(job, type), c.pic, { animated: !!c.animated, parts });
   const convert = conversion(job.format);
   if (!convert || type === 'svg') {
     blob = await toPng(c.pic);
     type = 'png';
   }
-  return pack(blob, fileName(job, type), c.pic, { convert });
+  return pack(blob, fileName(job, type), c.pic, { convert, parts });
 }
 
 // The report says why each candidate was used or not. The tests read it; nothing is stored.
@@ -508,7 +519,7 @@ async function pick(job, report, failed, opened) {
     if (w >= 12 && h >= 12) {
       const c = redraw(shot, { x, y, w, h });
       return pack(await toPng(c), fileName({ ...job, name: `Screenshot ${job.name || job.title}` }, 'png'), c,
-        { screenshot: true, convert: conversion(job.format) });
+        { screenshot: true, convert: conversion(job.format), parts: nameParts(flatJob) });
     }
     return null;
   };
@@ -547,7 +558,7 @@ async function pick(job, report, failed, opened) {
 {
     const sx = best.w / best.drawn.w, sy = best.h / best.drawn.h;
     const part = redraw(best.pic, { x: (shown.x - best.drawn.x) * sx, y: (shown.y - best.drawn.y) * sy, w: shown.w * sx, h: shown.h * sy });
-    return { status: 'ok', file: pack(await toPng(part), fileName(job, 'png'), part, { cut: true, convert: conversion(job.format) }) };
+    return { status: 'ok', file: pack(await toPng(part), fileName(job, 'png'), part, { cut: true, convert: conversion(job.format), parts: nameParts(job, best.url) }) };
   }
   return { status: low ? 'low' : 'ok', soft, file: await output(job, best) };
 }

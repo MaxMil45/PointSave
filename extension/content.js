@@ -830,7 +830,7 @@
   globalThis.__imageSaver = {
     alive: () => !!chrome.runtime?.id, stop,
     // When zoomed in with a pinch, the snapshot shows only part of the window.
-    pointer: useMenu => ({ p: useMenu ? menu : last, width: innerWidth / visualViewport.scale, left: visualViewport.offsetLeft, top: visualViewport.offsetTop }),
+    pointer: useMenu => ({ p: useMenu ? menu : last, width: innerWidth / visualViewport.scale, left: visualViewport.offsetLeft, top: visualViewport.offsetTop, title: document.title }),
     find, read, arm, passDown, passUp, passedOn, hideToast, toast
   };
   // It may have been turned off while this page was loading.

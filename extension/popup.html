@@ -10,8 +10,8 @@ label{display:block;margin:6px 0}button{margin-top:10px;padding:5px 10px;font:in
 h2{font-size:14px;margin:0 0 4px}section{margin:10px 0 0;padding:8px 0 0;border-top:1px solid #8885}
 ul{margin:0;padding:0;list-style:none}li{display:flex;align-items:center;gap:10px;margin-top:4px}
 li div{flex:1;min-width:0}li b,li time{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-li b{font-weight:600}li button{margin:0;padding:5px 8px;border:1px solid #8887;background:transparent;color:inherit;border-radius:5px;font-size:13px}
-li button:hover{background:#8882}button:focus-visible{outline:2px solid #5085ff;outline-offset:2px}
+li b{font-weight:600}li button,.row .small{margin:0;padding:5px 8px;border:1px solid #8887;background:transparent;color:inherit;border-radius:5px;font-size:13px}
+li button:hover,.row .small:hover{background:#8882}button:focus-visible{outline:2px solid #5085ff;outline-offset:2px}
 #recentStatus{margin:0}.tools{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px}
 .tools button{margin:0;border:1px solid #8886;border-radius:5px;background:#8881;color:inherit}
 .tools button:hover{background:#8883}
@@ -34,7 +34,10 @@ li button:hover{background:#8882}button:focus-visible{outline:2px solid #5085ff;
 </div>
 <div class="note" id="formatHelp">JPG turns transparent areas white. Animations keep their original format.</div>
 </fieldset>
-<label style="margin-top:10px" title="Uses the top page’s hostname. Incognito saves stay in Saved Images."><input type="checkbox" id="folders"> A folder per website</label>
+<div class="row" style="margin-top:10px">
+<label style="flex:1;margin:0" title="Uses the top page’s hostname. Incognito saves stay in Saved Images."><input type="checkbox" id="folders"> A folder per website</label>
+<button id="names" class="small">File names…</button>
+</div>
 <label><input type="checkbox" id="duplicates"> Tell me if I already saved a picture</label>
 <div class="row"><button id="forget">Forget these</button><span id="forgotten" class="note" role="status"></span></div>
 <section aria-labelledby="recentTitle">
