@@ -529,7 +529,7 @@ async function pick(job, report, failed, opened) {
     }
     return null;
   };
-  if (!found.length) return { status: 'none', clear, screenshot: clear ? null : await takeScreenshot() };
+  if (!found.length) return { status: 'none', clear, screenshot: clear && job.kind !== 'canvas' ? null : await takeScreenshot() };
   const matches = found.filter(c => c.match).sort((a, b) => b.w * b.h - a.w * a.h);
   if (!matches.length) {
     if (job.guess) return { status: 'none' };

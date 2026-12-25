@@ -55,7 +55,7 @@ async function suite(name, exe) {
     // Each picture only opens for the page it belongs to, and slowly enough that two saves overlap.
     if (p === 'owned.png') return setTimeout(() => q.headers.referer === u.searchParams.get('for') ? send('image/png', files['a.png']) : refuse(403), 500);
     if (!files[p]) return refuse(404);
-    send({ svg: 'image/svg+xml', jpg: 'image/jpeg' }[p.split('.')[1]] || `image/${p.split('.')[1]}`, files[p]);
+    send({ svg: 'image/svg+xml', jpg: 'image/jpeg', webm: 'video/webm' }[p.split('.')[1]] || `image/${p.split('.')[1]}`, files[p]);
   });
   await new Promise(r => server.listen(0, r));
   const port = server.address().port, A = `http://localhost:${port}`, B = `http://127.0.0.1:${port}`;
@@ -1053,6 +1053,134 @@ async function suite(name, exe) {
       report('leaves other downloads and old saves alone', kept.join() === '1,1' && fs.readdirSync(dir).length === count, kept);
       await point(); await page.mouse.move(180, 130); await go(); await wait(4600);
       report('the message still goes after four seconds', !await message());
+    }
+    if (!only || only.includes('notices')) {
+      const report = (label, pass, info) => { if (!pass) bad++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} notices: ${label}${pass ? '' : `  ${JSON.stringify(info)}`}`); };
+      const point = async () => { await page.mouse.move(5, 5); await page.mouse.move(170, 120, { steps: 4 }); await wait(400); };
+      const message = () => sw.evaluate(async () => {
+        const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        return (await chrome.scripting.executeScript({ target: { tabId: t.id }, func: () => {
+          const root = [...document.documentElement.children].map(e => e instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(e)).find(r => r?.querySelector('[role=status]'));
+          if (!root) return null;
+          const buttons = [...root.querySelectorAll('button')];
+          return { text: root.textContent, labels: buttons.map(b => b.textContent),
+            rects: buttons.map(b => { const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }) };
+        } }))[0].result;
+      });
+      await page.goto(`${A}/page?c=png`, { waitUntil: 'networkidle0' }); await page.bringToFront();
+
+      // Hovering past 15 s and past the old 20 s offer expiry keeps the notice and its Undo button working.
+      await point();
+      const first = await go(), m1 = await message();
+      if (m1?.rects?.[0]) await page.mouse.move(...m1.rects[0]);
+      await wait(21000);
+      const stillHovered = await message();
+      report('stays visible past 20 s while hovered', !!stillHovered, stillHovered);
+      if (stillHovered?.rects?.[0]) await page.mouse.click(...stillHovered.rects[0]);
+      for (let i = 0; i < 30 && fs.existsSync(first.path); i++) await wait(100);
+      report('Undo still works past 20 s while hovered', !!stillHovered && !fs.existsSync(first.path), { exists: fs.existsSync(first.path) });
+      await page.mouse.move(5, 5);
+
+      // Keyboard focus inside the notice keeps it alive past 15 s, and it goes a few seconds after blur.
+      await point(); await go();
+      await toastInfo('focus', 1);
+      await wait(16000);
+      const stillFocused = await message();
+      report('stays visible past 15 s while keyboard focus is inside it', !!stillFocused, stillFocused);
+      await page.mouse.click(5, 5);
+      await wait(4500);
+      report('goes a few seconds after focus leaves', !await message(), await message());
+
+      // A copy in progress keeps the notice alive past 15 s, and it goes a few seconds after copying finishes.
+      await point(); await go();
+      await sw.evaluate(async () => {
+        const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        await chrome.scripting.executeScript({ target: { tabId: t.id }, func: () => {
+          navigator.clipboard.write = async ([item]) => {
+            await item.getType('image/png');
+            await new Promise(r => setTimeout(r, 16500));
+            globalThis.slowCopyDone = true;
+          };
+        } });
+      });
+      const m3 = await message();
+      if (m3?.rects?.[1]) await page.mouse.click(...m3.rects[1]);
+      await page.mouse.click(5, 5);
+      await wait(15800);
+      const duringCopy = await message();
+      report('stays visible past 15 s while a copy is running', !!duringCopy && duringCopy.text.includes('Copying'), duringCopy);
+      await wait(6000);
+      report('goes a few seconds after the copy finishes', !await message(), await message());
+
+      // The firm upper limit removes the notice before its offer expires, even while hovered.
+      await sw.evaluate(async () => {
+        const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        await chrome.scripting.executeScript({ target: { tabId: t.id }, func: () => {
+          globalThis.__imageSaver.toast({ tone: 'good', title: 'Saved', detail: 'limit check', actions: [{ label: 'Undo', token: 't', undo: true }], offerMs: 3500 });
+        } });
+      });
+      const m4 = await message();
+      if (m4?.rects?.[0]) await page.mouse.move(...m4.rects[0]);
+      await wait(3200);
+      report('removes the notice before its offer expires even while hovered', !await message(), await message());
+      await page.mouse.move(5, 5);
+    }
+    if (!only || only.includes('webgl')) {
+      const report = (label, pass, info) => { if (!pass) bad++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} webgl: ${label}${pass ? '' : `  ${JSON.stringify(info)}`}`); };
+      pages.webglblank = '<canvas id=t width=300 height=200></canvas><script>const g=t.getContext("webgl",{alpha:true,preserveDrawingBuffer:false});if(g){g.clearColor(1,0,1,1);g.clear(g.COLOR_BUFFER_BIT);window.webglReady=true;}</script>';
+      pages.canvasplain = '<canvas id=t width=300 height=200></canvas><script>const g=t.getContext("2d");g.fillStyle="#3366cc";g.fillRect(0,0,300,200);</script>';
+      await page.goto(`${A}/page?c=webglblank`, { waitUntil: 'networkidle0' });
+      await page.bringToFront();
+      const glState = await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+        const d = t.toDataURL('image/png');
+        const img = new Image();
+        img.onload = () => {
+          const g = Object.assign(document.createElement('canvas'), { width: 10, height: 10 }).getContext('2d');
+          g.drawImage(img, 0, 0, 10, 10);
+          done({ ok: !!window.webglReady, alpha: g.getImageData(5, 5, 1, 1).data[3] });
+        };
+        img.src = d;
+      }))));
+      if (glState.ok && glState.alpha === 0) {
+        await page.mouse.move(5, 5); await page.mouse.move(170, 120, { steps: 4 }); await wait(400);
+        const r = await go(), info = await toastInfo();
+        report('a cleared WebGL canvas gets a screenshot offer', r.status === 'none' && r.shot && info.labels?.includes('Save screenshot') && info.labels?.includes('Crop'), { r, info });
+      } else {
+        // Fallback check using a cleared blank canvas if WebGL is unavailable in headless mode.
+        await page.evaluate(() => { const c = document.getElementById('t'); c.replaceWith(Object.assign(document.createElement('canvas'), { id: 't', width: 300, height: 200 })); });
+        await page.mouse.move(5, 5); await page.mouse.move(170, 120, { steps: 4 }); await wait(400);
+        const r = await go(), info = await toastInfo();
+        report('a blank WebGL-like canvas gets a screenshot offer (WebGL unavailable: ' + JSON.stringify(glState) + ')', r.status === 'none' && r.shot && info.labels?.includes('Save screenshot'), { glState, r, info });
+      }
+      await show(page, `${A}/page?c=canvasplain`);
+      const plain = await go();
+      report('a solid plain-colour canvas still saves normally', plain.status === 'ok' && plain.w === 300 && plain.h === 200 && !!plain.path, plain);
+    }
+    if (!only || only.includes('video')) {
+      const report = (label, pass, info) => { if (!pass) bad++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} video: ${label}${pass ? '' : `  ${JSON.stringify(info)}`}`); };
+      pages.videounloaded = '<video id=t width=300 height=200 preload="none" src="/no-video.mp4" style="background:#222"></video>';
+      await show(page, `${A}/page?c=videounloaded`);
+      const readyBefore = await page.evaluate(() => ({ state: t.readyState, w: t.videoWidth }));
+      const unloaded = await go(), unloadedMsg = await toastInfo();
+      report('an unloaded video explains it has not loaded yet instead of calling it protected',
+        readyBefore.state < 2 && unloaded.status === 'none' &&
+        /hasn't loaded/i.test(unloadedMsg.text || '') && /play it/i.test(unloadedMsg.text || '') && !/protected/i.test(unloadedMsg.text || ''),
+        { readyBefore, status: unloaded.status, text: unloadedMsg.text });
+
+      // Serve a tiny 64x48 WebM cross-origin without CORS so a loaded video frame is truly protected.
+      files['sample.webm'] = Buffer.from(
+        'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwH/////////FUmpZpkq17GDD0JATYCGQ2hyb21lV0GGQ2hyb21lFlSua7yuuteBAXPFh8D1lfgUwzKDgQFV7oEBhoVWX1ZQOOCdsIFAuoEwU8CBAVWwkFWxgQFVuYECVbqBDVW7gQEfQ7Z1Af/////////ngQCg9KHDgQAAALADAJ0BKkAAMAAABwiFhYiZhIgBJBATrVAfwB/QEDncMOmNnizIAP76eV//29J+gkTb/29L/+wAhiL0n/r4YHWhrKaq7oEBpaXQAgCdASpAADAAAAcIhYWImYSIASQQADRyfmY834rAAP7/uoMAoNKhsYEAUwBRAgAAEAkgAMBiilkG3KOAsdqv5rD+/iJyWAS+ElP//zsYrZ2x//+dU5DJroB1oZmml+6BAaWS0QEAABAJIADAAMLBf6AARGAA+4EAoNKhsYEApgAxAgAAEAkgAMAA0n+gYACn1VVEAP76eV//9vSfoJE2/9vS//7ACGIvSf+vhgB1oZmml+6BAaWS0QEAABAJIADAAMLBf6AARGAA+4FToNGhsIEA9wAxAgAAEAkgAMAA8r+gYAHoTceCIP7+InJYBL4SU///OxitnbH//51TkMmugHWhmaaX7oEBpZLRAQAAEAkgAMAAwsF/oABEYAD7gaag0qGxgQFJADECAAAQCSAAwADSf6BgAKfVVUQA/vp5X//29J+gkTb/29L//sAIYi9J/6+GAHWhmaaX7oEBpZLRAQAAEAkgAMAAwsF/oABEYAD7gfeg0qGwgQGcADECAAAQCSAAwADyv6BgAehNx4Ig/v4iclgEvhJT//87GK2dsf//nVOQya6AdaGZppfugQGlktEBAAAQCSAAwADCwX+gAERgAPuCAUmg06GxgQHvADECAAAQCSAAwADSf6BgAKfVVUQA/vp5X//29J+gkTb/29L//sAIYi9J/6+GAHWhmaaX7oEBpZLRAQAAEAkgAMAAwsF/oABEYAD7ggGcoNKhsIECQgAxAgAAEAkgAMAA8r+gYAHoTceCIP7+InJYBL4SU///OxitnbH//51TkMmugHWhmaaX7oEBpZLRAQAAEAkgowADCwX+gAERgAD7ggHv',
+        'base64'
+      );
+      pages.videoprotected = `<video id=t width=300 height=200 src="${B}/sample.webm" muted autoplay playsinline loop></video>`;
+      await page.goto(`${A}/page?c=videoprotected`, { waitUntil: 'networkidle0' });
+      await page.bringToFront();
+      const vidState = await page.waitForFunction(() => t.error || (t.readyState >= 2 && t.videoWidth > 0), { timeout: 5000 }).then(() => page.evaluate(() => ({ state: t.readyState, w: t.videoWidth, h: t.videoHeight, err: t.error?.message }))).catch(() => page.evaluate(() => ({ state: t.readyState, w: t.videoWidth, h: t.videoHeight, size: 'timeout' })));
+      await page.mouse.move(5, 5); await page.mouse.move(170, 120, { steps: 4 }); await wait(400);
+      const prot = await go(), protMsg = await toastInfo();
+      report('a truly protected video keeps its protected message and screenshot offer',
+        vidState.state >= 2 && vidState.w > 0 && prot.status === 'none' && prot.shot && /protected video/i.test(protMsg.text || '') && protMsg.labels?.includes('Save screenshot'),
+        { vidState, status: prot.status, shot: prot.shot, text: protMsg.text, labels: protMsg.labels });
     }
     console.log(name, 'sample names:', fs.readdirSync(dir).slice(0, 4));
   } finally {

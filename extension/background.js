@@ -125,10 +125,11 @@ const call = async (tabId, frameId, method, ...args) => (await chrome.scripting.
 function toast(tabId, data, documentId) {
   offers.delete(tabId);
   if (data.actions?.length) {
+    const offerMs = data.actions[0]?.undo ? 60000 : 20000;
     const actions = data.actions.map(a => ({ ...a, token: crypto.randomUUID() }));
     offers.set(tabId, actions);
-    setTimeout(() => { if (offers.get(tabId) === actions) offers.delete(tabId); }, 20000);
-    data = { ...data, actions: actions.map(({ label, token, copy, undo, crop, covering, preview, standalone }) =>
+    setTimeout(() => { if (offers.get(tabId) === actions) offers.delete(tabId); }, offerMs);
+    data = { ...data, offerMs, actions: actions.map(({ label, token, copy, undo, crop, covering, preview, standalone }) =>
       ({ label, token, copy: !!copy, undo: !!undo, crop: !!crop, covering, preview, standalone })) };
   }
   // Don't send an automatic clipboard write into a different page after navigation.
@@ -381,6 +382,8 @@ async function run(tab, useMenu, copying, covering) {
       actions: [...pictures, ...shotAction] });
   } else if (r.status === 'unsure') await toast(tabId, { tone: 'warn', title: copying ? "Couldn't confirm. Not copied" : "Couldn't confirm. Not saved", thumb: r.file.thumb,
     detail: `This may not be the picture you pointed at (${size}).`, actions: [offer(r.file, `${verb} this one`), ...shotAction] });
+  else if (hit.kind === 'video' && hit.unloaded) await toast(tabId, { tone: 'warn', title: "This video hasn't loaded yet",
+    detail: `Play it, then try again. ${copying ? 'Nothing was copied.' : 'Nothing was saved.'}` });
   else await toast(tabId, { tone: 'bad', title: hit.kind === 'video' ? "That's a protected video" : "The site won't give up this image",
     detail: (copying ? 'Nothing was copied.' : 'Nothing was saved.') + (r.screenshot ? ` You can ${verb.toLowerCase()} a screenshot of it instead.` : ''), actions: shotAction });
   return r;
