@@ -294,7 +294,11 @@ async function suite(name, exe) {
           if (!c) return {};
           const bounds = c.getBoundingClientRect();
           const middle = e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+          const input = dialog.querySelector('input[type=text]');
+          const extEl = input?.nextElementSibling;
           return { x: bounds.x, y: bounds.y, w: bounds.width, h: bounds.height, shot: c.toDataURL(),
+            fileStem: input?.value, fileExt: extEl?.textContent, inputAt: input && middle(input),
+            overflow: dialog.scrollWidth > dialog.clientWidth + 1,
             buttons: Object.fromEntries([...dialog.querySelectorAll('button')].map(b => [b.textContent, middle(b)])),
             boxes: [...dialog.querySelectorAll('[aria-label^="Cover box"]')].map(e => e.getAttribute('aria-label').match(/\d+/g).slice(1).map(Number)),
             pressed: dialog.querySelector('[aria-pressed]').getAttribute('aria-pressed'), focus: root.activeElement?.getAttribute('aria-label') || root.activeElement?.textContent,
@@ -696,8 +700,53 @@ async function suite(name, exe) {
           chunks(s.bytes).every(c => ['IHDR', 'sRGB', 'IDAT', 'IEND'].includes(c)) && s.text.includes('Covered pictures are PNG files'), [s.file, chunks(s.bytes), s.text]);
         const stored = await sw.evaluate(async () => JSON.stringify(await chrome.storage.local.get()));
         report('no picture is kept in storage', !stored.includes('data:') && !stored.includes('blob:'), stored.slice(0, 200));
+        const savedList = await sw.evaluate(async () => (await chrome.storage.local.get({ savedPictures: [] })).savedPictures);
+        report('covered save stores no name in savedPictures', savedList.at(-1)?.name === '', savedList.at(-1));
       } else report('the picture opens to be covered', false, start);
       await sw.evaluate(() => chrome.storage.local.set({ format: 'png' }));
+
+      // Check the editable file name field, keyboard safety, neutral button, and narrow layout.
+      pages.named = at('/a.png', 'alt="Private sample name"');
+      const nameOpen = await open('named');
+      if (nameOpen.shot) {
+        await drag(nameOpen, 0.2, 0.2, 0.5, 0.5);
+        const beforeEdit = await editor();
+        await page.mouse.click(...beforeEdit.inputAt);
+        await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control');
+        await page.keyboard.type('ab');
+        await page.keyboard.press('ArrowLeft');
+        await page.keyboard.press('Backspace');
+        await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control');
+        const afterTyping = await editor();
+        report('typing B, arrows, Backspace and Ctrl+Z in the file name field leave the cover box alone',
+          beforeEdit.fileStem === 'Private sample name' && beforeEdit.fileExt === '.png' &&
+          afterTyping.boxes.length === 1 && afterTyping.pressed === 'true' && afterTyping.fileStem === 'ab',
+          { before: beforeEdit.fileStem, after: afterTyping.fileStem, boxes: afterTyping.boxes });
+        await page.keyboard.press('Escape');
+        await wait(150);
+        report('Escape from the file name field closes the dialog', !(await editor()).shot);
+      } else report('named picture opens to be covered', false, nameOpen);
+
+      const neutralOpen = await open('named');
+      if (neutralOpen.shot) {
+        await drag(neutralOpen, 0.2, 0.2, 0.5, 0.5);
+        if (process.env.POINTSAVE_SHOTS) {
+          await page.setViewport({ width: 480, height: 700 });
+          await wait(150);
+          await page.screenshot({ path: path.join(process.env.POINTSAVE_SHOTS, 'cover-narrow.png') });
+        }
+        const narrow = await editor();
+        report('the cover dialog fits a narrow window without horizontal overflow', !narrow.overflow, narrow);
+        if (process.env.POINTSAVE_SHOTS) await page.setViewport({ width: 1000, height: 800 });
+        await click('Use neutral name');
+        const neutralState = await editor();
+        await page.mouse.click(...neutralState.inputAt);
+        await page.keyboard.press('Enter');
+        const ns = await saved();
+        report('Use neutral name and Enter save as Covered image.png',
+          neutralState.fileStem === 'Covered image' && /^Covered image( \(\d+\))?\.png$/.test(path.basename(ns.file)),
+          { stem: neutralState.fileStem, file: ns.file });
+      } else report('named picture opens for neutral test', false, neutralOpen);
 
       // An animation, and an SVG opened on its own.
       for (const [c, says, width] of [['gif', 'animated', '192'], ['svgdoc', 'SVG drawing', '2048']]) {
@@ -875,6 +924,23 @@ async function suite(name, exe) {
       await show(page, `${A}/page?c=png`);
       const plain = path.basename((await go()).path);
       report('turned off again, the usual name is back', /^Red fox den( \(\d+\))?\.png$/.test(plain), plain);
+      // Fault 2 & 3 with name patterns off.
+      pages.clock = at('/a.png', 'alt="clock$"');
+      await show(page, `${A}/page?c=clock`);
+      const clockSaved = await go();
+      report('default naming guards clock$ instead of failing', clockSaved.status === 'ok' && /^image clock\$( \(\d+\))?\.png$/.test(path.basename(clockSaved.path || '')), clockSaved);
+      pages.longEmoji = at('/a.png', `alt="${'\u{1F98A}'.repeat(100)}"`);
+      await show(page, `${A}/page?c=longEmoji`);
+      const emojiSaved = await go();
+      report('default naming shortens long emoji alt text safely', emojiSaved.status === 'ok' && path.basename(emojiSaved.path || '').endsWith('.png'), emojiSaved);
+      await sw.evaluate(() => chrome.storage.local.set({ savedPictures: [] }));
+      pages.noAlt = at('/a.png');
+      await show(page, `${A}/page?c=noAlt`);
+      await page.evaluate(() => { document.title = 'Private Page Title'; });
+      const noAltSaved = await go();
+      const noAltMem = await sw.evaluate(async () => (await chrome.storage.local.get({ savedPictures: [] })).savedPictures);
+      report('with patterns off, a picture named from the page title stores no name in savedPictures',
+        noAltSaved.status === 'ok' && noAltMem.length === 1 && noAltMem[0].name === '', { saved: noAltSaved.path, mem: noAltMem });
       await set({ naming: false, nameCounter: 0 });
     }
     if (!only || only.includes('choices')) {
