@@ -69,6 +69,8 @@ It needs access to all sites because a picture can be on any of them.
 
 Most of the other 11 were on Steam, which covers a picture with a panel or a video when you point at it, so PointSave asked or said it couldn't. Pictures behind a cookie notice or a login, and sites that refuse automated browsers, were left out before the test and are not counted. [PLAN.md](PLAN.md) has the full results and known limits.
 
+Covering part of a picture leaves nothing behind in the tests: two pictures that differ only under the box, and in their hidden details, save as exactly the same file. Pasting from the real clipboard, animated pictures and AVIF have not been tested for this (`test/cover-leak.mjs`).
+
 ## For developers
 
 ```
