@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import puppeteer from 'puppeteer-core';
 import * as more from './cases.mjs';
 import { agree, firstrun } from './firstrun.test.mjs';
+import { runCoverLeakTests } from './cover-leak.mjs';
 
 const BROWSERS = { chrome: 'C:/Program Files/Google/Chrome/Application/chrome.exe', edge: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' };
 const ext = path.resolve(import.meta.dirname, '../extension');
@@ -1301,6 +1302,9 @@ async function suite(name, exe) {
       report('a truly protected video keeps its protected message and screenshot offer',
         vidState.state >= 2 && vidState.w > 0 && prot.status === 'none' && prot.shot && /protected video/i.test(protMsg.text || '') && protMsg.labels?.includes('Save screenshot'),
         { vidState, status: prot.status, shot: prot.shot, text: protMsg.text, labels: protMsg.labels });
+    }
+    if (!only || only.includes('coverLeak')) {
+      await runCoverLeakTests({ name, page, sw, A, B, dir, files, pages, show, go, toastInfo, waitForToast, report, wait });
     }
     console.log(name, 'sample names:', fs.readdirSync(dir).slice(0, 4));
   } finally {
