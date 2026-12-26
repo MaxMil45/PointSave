@@ -65,9 +65,9 @@ It needs access to all sites because a picture can be on any of them.
 | Test | Result |
 |---|---|
 | Built-in test pages, in both Chrome and Edge | 256 checks passed in each before Copy and Recent saves |
-| 200 pictures on 24 real websites | 176 saved, none of them the wrong picture |
+| 159 tries on 20 real websites, version 0.6.0, 26 December 2026 | 148 saved (Chrome 70 of 76, Edge 78 of 83), none of them the wrong picture |
 
-Most of the other 24 were playing a video or hidden behind a cookie notice, so PointSave asked or said it couldn't. [PLAN.md](PLAN.md) has the full results and known limits.
+Most of the other 11 were on Steam, which covers a picture with a panel or a video when you point at it, so PointSave asked or said it couldn't. Pictures behind a cookie notice or a login, and sites that refuse automated browsers, were left out before the test and are not counted. [PLAN.md](PLAN.md) has the full results and known limits.
 
 ## For developers
 
@@ -79,7 +79,7 @@ node names.test.mjs               # file name patterns
 node fingerprint.test.mjs         # visual fingerprints and repeat alerts
 node firstrun.test.mjs chrome     # nothing runs before the user agrees
 node run.mjs                      # test pages, both browsers (about 8 minutes each)
-node live.mjs edge results 8      # real websites, writes side-by-side pictures to results
+node live.mjs edge results 5      # real websites, lists what counts first, then writes side-by-side pictures to results
 ```
 
 The tests expect Windows with Chrome and Edge in their usual folders. Set `SHARD=0/3`, `1/3`, `2/3` to split the live test across several browsers.
