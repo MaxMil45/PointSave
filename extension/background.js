@@ -401,8 +401,10 @@ async function run(tab, useMenu, copying, covering, pick) {
     await toast(tabId, { tone: 'warn', title: 'Which picture did you mean?',
       detail: copying ? 'Nothing copied yet. Choose a picture to copy it.' : `Nothing saved yet. Choose a picture to ${verb.toLowerCase()} it.`,
       actions: [...pictures, ...shotAction] });
-  } else if (r.status === 'unsure') await toast(tabId, { tone: 'warn', title: copying ? "Couldn't confirm. Not copied" : "Couldn't confirm. Not saved", thumb: r.file.thumb,
-    detail: `This may not be the picture you pointed at (${size}).`, actions: [offer(r.file, `${verb} this one`), ...shotAction] });
+  } else if (r.status === 'unsure') await toast(tabId, { tone: 'warn', title: copying ? 'Not copied. This may be the wrong picture' : 'Not saved. This may be the wrong picture', thumb: r.file.thumb,
+    // Say what a screenshot keeps: it is cut from the screen, so text and panels over the picture stay in it.
+    detail: `The picture found (${size}) looks different from what's on screen, so something may be covering it.`
+      + (r.screenshot ? ' A screenshot has only the part you can see, with anything on top.' : ''), actions: [offer(r.file, `${verb} this one`), ...shotAction] });
   else if (hit.kind === 'video' && hit.unloaded) await toast(tabId, { tone: 'warn', title: "This video hasn't loaded yet",
     detail: `Play it, then try again. ${copying ? 'Nothing was copied.' : 'Nothing was saved.'}` });
   else await toast(tabId, { tone: 'bad', title: hit.kind === 'video' ? "That's a protected video" : "The site won't give up this image",

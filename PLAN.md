@@ -17,6 +17,29 @@
 
 **Build order:** snapshot check, find, fetch, convert, save, message, then automated tests in Chrome and Edge.
 
+## Live test, 26 December 2026 (version 0.6.0)
+
+Up to 5 pictures a page. Which pictures counted was written down before any save was tried, and every saved file was compared by eye with what was on screen.
+
+| | Chrome | Edge |
+|---|---|---|
+| Counted before the test | 90 | 91 |
+| Gone or covered when the page was opened again, so not tried | 14 | 8 |
+| Tried | 76 | 83 |
+| Saved, the right picture | 70 | 78 |
+| Saved, the wrong picture | 0 | 0 |
+| Rightly not saved automatically | 5 | 5 |
+| Not saved, but could have been | 1 | 0 |
+
+- Rightly not saved, in each browser: 4 on Steam, which puts a panel or a video over the picture when the mouse is on it, and 1 small GitHub picture stretched to fill a bigger space.
+- Could have been saved: a NASA picture under shading and a headline. PointSave found the right file but wasn't sure. Edge saved the same picture in this run, so it is close to the line.
+- Not tried: Amazon, DeviantArt, Mastodon and GitHub show different pictures on each visit, and a few were covered the second time.
+- Left out before the test: 367 pictures in Chrome and 366 in Edge. In Chrome 177 were covered by something else, often a cookie notice or a login, 156 were over the limit of 5 a page and 34 were invisible or empty. In Edge it was 152, 180 and 34. Pinterest, CNN, Flickr, the Guardian, YouTube and weather-forecast.com had nothing left to try, and Speedtest showed no pictures. Unsplash, ArtStation, eBay and Allrecipes refused the automated browser.
+
+After that run, the notice for a picture PointSave isn't sure about was reworded to say why, and what a screenshot would include. How pictures are chosen did not change. Steam, NASA and five other sites were then tried again: in each browser 30 counted, 29 tried, 24 saved and all right, 4 rightly not saved (Steam) and 1 that could have been (the same NASA picture, this time in Edge too). These repeats are not added to the table.
+
+Limits: one day, one laptop, one screen size, signed out, no real ads. The pictures are the first ones on each page, not a random choice, and both browsers saw mostly the same ones. This can't be compared directly with the older test below, which counted differently.
+
 ## Live test, 23 December 2026 (version 0.5.0)
 
 200 pictures on 24 real sites, in Chrome and Edge: 176 saved, 24 not saved automatically. Every saved file was compared by eye with what was on screen, and none was the wrong picture.

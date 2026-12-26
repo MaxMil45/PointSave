@@ -1067,6 +1067,33 @@ async function suite(name, exe) {
       await show(page, `${A}/page?c=rotating`);
       const single = await go(), prompt = await toastInfo();
       report('one unconfirmed file keeps the single preview and screenshot option', single.status === 'unsure' && !prompt.pictures.length && prompt.labels.join() === 'Save this one,Save screenshot,Crop', prompt);
+      // A news card: the right picture, but its headline and shading hide too much of it to be sure. Its top is off the screen.
+      pages.headline = `<div id=t style="position:absolute;left:20px;top:-50px;width:300px;height:200px;overflow:hidden"><img src="/a.jpg" width=300 height=200><div style="position:absolute;inset:0;background:linear-gradient(#0009,#000d)"><b style="position:absolute;left:10px;top:52px;color:#fff;font:bold 27px/29px sans-serif">Town looks ahead to a new bridge and a much longer summer</b></div></div>`;
+      await show(page, `${A}/page?c=headline`);
+      const files0 = count(), card = await go(), why = await toastInfo('synthetic', 1);
+      if (process.env.POINTSAVE_SHOTS) await page.screenshot({ path: path.join(process.env.POINTSAVE_SHOTS, 'not-sure.png') });
+      report('a picture under a headline is not saved, and the notice says why and what a screenshot keeps',
+        card.status === 'unsure' && count() === files0 && why.labels.join() === 'Save this one,Save screenshot,Crop' &&
+        /^Not saved/.test(why.text) && /looks different/.test(why.text) && /on top/.test(why.text) && /only the part you can see/.test(why.text), { status: card.status, why });
+      await page.mouse.click(...why.at);
+      let kept;
+      for (let i = 0; i < 40 && !kept; i++) {
+        await wait(100);
+        if ((await toastInfo()).text?.startsWith('Screenshot saved')) kept = await sw.evaluate(async () => (await chrome.downloads.search({ state: 'complete', orderBy: ['-endTime'], limit: 1 }))[0]?.filename);
+      }
+      // Exactly the 150 of 200 rows on screen, with the white headline in them.
+      const inside = kept && await page.evaluate(async u => {
+        const i = new Image(); i.src = u; await i.decode();
+        const g = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }).getContext('2d'); g.drawImage(i, 0, 0);
+        const d = g.getImageData(0, 0, i.width, i.height).data; let white = 0;
+        for (let p = 0; p < d.length; p += 4) if (d[p] > 240 && d[p + 1] > 240 && d[p + 2] > 240) white++;
+        return { w: i.width, h: i.height, white };
+      }, `data:image/png;base64,${fs.readFileSync(kept).toString('base64')}`);
+      report('that screenshot is the visible part with the headline on it, as the notice says', inside?.w === 300 && inside.h === 150 && inside.white > 500, inside);
+      await show(page, `${A}/page?c=headline`);
+      await go(true);
+      const copy = await toastInfo();
+      report('when copying, the same notice says nothing was copied', /^Not copied/.test(copy.text) && copy.labels.join() === 'Copy this one,Copy screenshot,Crop' && /only the part you can see/.test(copy.text), copy);
     }
     if (!only || only.includes('twotabs')) {
       // Two tabs on different sites, saving pictures from the same third site at once.
