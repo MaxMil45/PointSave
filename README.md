@@ -64,12 +64,12 @@ It needs access to all sites because a picture can be on any of them.
 
 | Test | Result |
 |---|---|
-| Built-in test pages, in both Chrome and Edge | 256 checks passed in each before Copy and Recent saves |
+| Built-in test pages, in both Chrome and Edge | Run automatically in GitHub Actions on every push and pull request (covering saving, Copy, Recent saves, folders, file names, repeat alerts, and Cover details) |
 | 159 tries on 20 real websites, version 0.6.0, 26 December 2026 | 148 saved (Chrome 70 of 76, Edge 78 of 83), none of them the wrong picture |
 
 Most of the other 11 were on Steam, which covers a picture with a panel or a video when you point at it, so PointSave asked or said it couldn't. Pictures behind a cookie notice or a login, and sites that refuse automated browsers, were left out before the test and are not counted. [PLAN.md](PLAN.md) has the full results and known limits.
 
-Covering part of a picture leaves nothing behind in the tests: two pictures that differ only under the box, and in their hidden details, save as exactly the same file. Pasting from the real clipboard, animated pictures and AVIF have not been tested for this (`test/cover-leak.mjs`).
+Covering part of a picture leaves nothing behind in the tests: two pictures that differ only under the box, and in their hidden details, save as the exact same file. Automated checks in both Chrome and Edge cover static PNG, JPG, WebP and AVIF pictures, animated GIF, WebP and APNG pictures (checking that later frames are dropped and only the first frame is kept as a still PNG), and screenshots (`test/cover-leak.mjs`). Copying to the real Windows clipboard and pasting with Ctrl+V into a local page is also verified in both Chrome and Edge for static, animated and AVIF inputs (`test/cover-paste.mjs`). Pasting into third-party desktop apps, animated AVIF, and non-Windows systems have not been tested for this.
 
 ## For developers
 
@@ -81,6 +81,7 @@ node names.test.mjs               # file name patterns
 node fingerprint.test.mjs         # visual fingerprints and repeat alerts
 node firstrun.test.mjs chrome     # nothing runs before the user agrees
 node run.mjs                      # test pages, both browsers (about 8 minutes each)
+node cover-paste.mjs              # real clipboard Copy and Ctrl+V paste in Chrome and Edge
 node live.mjs edge results 5      # real websites, lists what counts first, then writes side-by-side pictures to results
 ```
 
