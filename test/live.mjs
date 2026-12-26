@@ -65,7 +65,12 @@ const visit = async (page, url) => {
   try { const r = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }); await wait(3000); return r && r.status() >= 400 ? `answered ${r.status()}` : ''; }
   catch (e) { return e.message.slice(0, 80); }
 };
-const scrollTo = (page, y) => page.evaluate(y => scrollTo({ top: y, behavior: 'instant' }), y).catch(() => {});
+const bringUp = (src, bare) => {
+  const of = e => e.currentSrc || e.src || getComputedStyle(e).backgroundImage, all = [...document.querySelectorAll('img, iframe, body *')];
+  const el = all.find(e => of(e) === src) || all.find(e => /^https?:/.test(bare) && of(e).split('?')[0] === bare);
+  el?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  return !!el;
+};
 // The same picture on a second visit. Some sites change the end of the address each time.
 const bare = u => /^https?:/.test(u) ? u.split('?')[0] : u;
 
@@ -123,15 +128,16 @@ try {
         if (problem) throw new Error(problem);
         while (at < t.screen) { if (++at) { await page.evaluate(() => scrollBy({ top: innerHeight * 0.85, behavior: 'instant' })); await wait(1500); } }
         let now = [];
-        for (const y of [null, t.sy]) {
-          if (y !== null) { await scrollTo(page, y); await wait(800); }
+        // A banner can push the page down between visits, so look around first, then go where the picture is now.
+        for (const move of [null, bringUp]) {
+          if (move) { if (!await page.evaluate(move, t.src, bare(t.src))) break; await wait(1000); }
           const all = await limit(page.evaluate(look), 15000);
           now = all.filter(s => s.src === t.src);
           if (!now.length) now = all.filter(s => s.kind === t.kind && bare(s.src) === bare(t.src) && s.size === t.size);
           if (now.length) break;
         }
-        const s = now.find(s => !s.skip) || now[0];
-        if (!s) { row.status = 'gone'; row.error = 'not on the page on the second visit'; continue; }
+        const s = now.find(s => !s.skip);
+        if (!s) { row.status = 'gone'; row.error = now.length ? `${now[0].skip} on the second visit` : 'not on the page on the second visit'; continue; }
         await page.mouse.move(3, 3); await page.mouse.move(s.x, s.y, { steps: 3 }); await wait(700);
         // Keep the words of every message, which sit where a page can't read them.
         await sw.evaluate(async () => {
