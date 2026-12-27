@@ -138,7 +138,7 @@ The Chrome listing page describes no search terms field ([Chrome: listing inform
 |---|---|---|
 | Homepage (Chrome) / Website (Edge) | `https://github.com/MaxMil45/PointSave` | Live |
 | Support | `https://github.com/MaxMil45/PointSave/issues` | Live. People need a GitHub account to post there |
-| Privacy policy | `https://maxmil45.github.io/PointSave/privacy.html` | **Not live yet.** Needs GitHub Pages turned on and the page published |
+| Privacy policy | `https://pointsave.vercel.app/privacy.html` | Live |
 
 ## Notes for reviewers
 
