@@ -136,9 +136,9 @@ Edge asks for the same kind of answers ([Edge: publish an extension](https://lea
 
 A privacy policy is needed, even for data that is only handled on the device ([User data FAQ, question 14](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq); [Chrome policy: privacy policies](https://developer.chrome.com/docs/webstore/program-policies/privacy); [Edge policy 1.5.2](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies), checked 23 December 2026).
 
-URL: `https://maxmil45.github.io/PointSave/privacy.html`. **Not live yet.**
+URL: `https://pointsave.vercel.app/privacy.html`. It is live.
 
-Before publishing it, check that it:
+Before you submit, check that it:
 
 - says everything in the table above, including the cookies, the Referer and the guessed addresses;
 - says how the user controls it (remove the extension, or limit its site access) ([Edge policy 1.5.2](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies), checked 23 December 2026);

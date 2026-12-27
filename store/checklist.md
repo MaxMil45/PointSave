@@ -4,7 +4,7 @@ In order. Nothing has been submitted. Rules were checked on 23 December 2026. Do
 
 ## Before either store
 
-1. **Privacy page.** Turn on GitHub Pages and publish the policy. Open `https://maxmil45.github.io/PointSave/privacy.html` and check it loads. It is **not live yet**. Check its content against [permissions.md](permissions.md#privacy-policy). Chrome wants the Limited Use statement on the homepage or one click from it ([User data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), checked 23 December 2026), so the README, which is the homepage given in the listing, must link to the policy too.
+1. **Privacy page.** The policy is live at `https://pointsave.vercel.app/privacy.html`. Open it and check it loads before you submit. Check its content against [permissions.md](permissions.md#privacy-policy). Chrome wants the Limited Use statement on the homepage or one click from it ([User data FAQ](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), checked 23 December 2026), so the README, which is the homepage given in the listing, must link to the policy too.
 2. **Contact address.** Use an address you are happy to show. Chrome shows the verified contact email with the listing ([set up your account](https://developer.chrome.com/docs/webstore/set-up-account), checked 23 December 2026).
 3. **Build the store zip.** From the repository root:
 

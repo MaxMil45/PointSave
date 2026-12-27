@@ -10,11 +10,11 @@
   <meta property="og:description" content="Point at a picture and press Alt+S. PointSave looks for a larger copy, checks it against your screen and saves a PNG. Free and open source.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="PointSave">
-  <meta property="og:url" content="https://maxmil45.github.io/PointSave/">
-  <meta property="og:image" content="https://maxmil45.github.io/PointSave/share.jpg">
+  <meta property="og:url" content="https://pointsave.vercel.app/">
+  <meta property="og:image" content="https://pointsave.vercel.app/share.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="PointSave: point at it, save as PNG">
+  <meta property="og:image:alt" content="PointSave: save web pictures as PNG with Alt+S">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="icon.png" type="image/png">
   <link rel="stylesheet" href="style.css">
@@ -43,10 +43,8 @@
   <main id="main">
     <section class="hero wrap" aria-labelledby="headline">
       <div class="intro">
-        <p class="browsers">
-          Free extension for Chrome &amp; Edge
-        </p>
-        <h1 id="headline">Point at it.<br>Save as <span>PNG.</span></h1>
+        <h1 id="headline">Save web pictures as PNG</h1>
+        <p>Free extension for Chrome &amp; Edge</p>
         <p class="lead">Hover over a picture and press <span class="keys"><kbd>Alt</kbd> + <kbd>S</kbd></span>. PointSave looks for the largest matching copy and saves it to <strong>Downloads\Saved Images</strong>.</p>
         <div class="actions">
           <a class="download" href="https://github.com/MaxMil45/PointSave/releases/latest">
@@ -63,23 +61,17 @@
       <div class="demo">
         <div class="prints">
           <div class="selection">
-            <img id="picture" src="Stillwater.svg" alt="Stillwater" aria-description="A red canoe on an alpine lake at sunset" width="1600" height="1060">
-            <i aria-hidden="true"></i>
-            <div class="pointer" aria-hidden="true">
-              <svg viewBox="0 0 80 84" width="80" height="84" fill="none" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M11 6l57 43-24 4 13 22-13 6-12-24-15 17z" fill="white" stroke="#101e36" stroke-width="5"/>
-              </svg>
-              <div><kbd>Alt</kbd> + <kbd>S</kbd></div>
-            </div>
+            <img id="picture" src="wave.webp" alt="The Great Wave" aria-description="Hokusai’s print of boats beneath a breaking wave" width="1600" height="1076">
           </div>
           <div role="status" class="result"></div>
         </div>
+        <p class="caption">The Great Wave, Katsushika Hokusai</p>
         <div class="controls" hidden>
           <button type="button" aria-describedby="note">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M5 4q0-2 2-1l14 8q2 1 0 2L7 21q-2 1-2-1z"/></svg>
             <span>Try demo</span>
           </button>
-          <span id="note">In-page simulation</span>
+          <span id="note">Simulated save</span>
         </div>
       </div>
     </section>
@@ -96,6 +88,7 @@
             <li><h3>Find it in Saved Images</h3>
               By default, PointSave converts still WebP, AVIF and JPG files to PNG at full size. It keeps existing PNGs intact and preserves animations it recognises.</li>
           </ol>
+          <p>Press <strong>Alt+C</strong> to copy without saving. Press <strong>Alt+Shift+S</strong> to cover names, faces or account numbers with solid black first.</p>
         </div>
 
         <fieldset class="gallery">
@@ -105,14 +98,14 @@
           <input class="sr" type="radio" id="warning" name="example">
           <label for="warning">Quality warning</label>
           <figure>
-            <a href="saved.webp"><img width="1827" height="1053" src="saved.webp" alt="Open full screenshot of PointSave saving Amber ridge.png at 2400 × 1600"></a>
-            <figcaption>The full 2400 × 1600 picture, saved from a small preview.</figcaption>
+            <a href="saved.webp"><img width="980" height="600" src="saved.webp" alt="Open full screenshot of PointSave saving The Great Wave.png at 1600 × 1076"></a>
+            <figcaption>The full 1600 × 1076 picture, saved from a small preview.</figcaption>
           </figure>
           <figure>
-            <a href="blurry.webp"><img width="1827" height="1053" src="blurry.webp" alt="Open full screenshot of PointSave asking whether to save the stretched 120 × 80 image"></a>
-            <figcaption>Only a stretched 120 × 80 copy was available. You can still save it.</figcaption>
+            <a href="blurry.webp"><img width="980" height="600" src="blurry.webp" alt="Open full screenshot of PointSave asking whether to save the stretched 90 × 112 image"></a>
+            <figcaption>Only a stretched 90 × 112 copy was available. You can still save it.</figcaption>
           </figure>
-          <p>Real screenshots on a demo gallery. Pointers added afterwards.</p>
+          <p>Real screenshots on a demo gallery.</p>
         </fieldset>
       </div>
     </section>
@@ -171,7 +164,13 @@
         <h2>Privacy at a glance</h2>
         <a href="privacy.html">Read the privacy policy <span aria-hidden="true">→</span></a>
       </div>
-      <p>PointSave does nothing on any page until you agree. It needs access to all sites to find pictures under your pointer. The screen check stays on your device. To tell you when you save the same picture twice, it keeps a small visual fingerprint, file name (left out for covered saves, names from the page title, edited dialog names, or patterns that use the website, page title or original name), date and download number locally for up to 500 saves (never synced, no page addresses, nothing from incognito windows), which you can turn off or clear in the popup. When you ask to save, it can request pictures from other sites, including guesses for larger copies. Optional website folders put the top page’s hostname in the download path, except in incognito windows. Recent saves uses the browser’s download records for new saves in normal windows. Copy writes a PNG to the clipboard only when you choose it. There’s no PointSave server, account or tracking.</p>
+      <ul>
+        <li>It does nothing on any page until you agree.</li>
+        <li>It needs access to all sites, because a picture can be on any of them.</li>
+        <li>It checks pictures on your device. There’s no PointSave server, account or tracking.</li>
+        <li>When you ask to save, it can request pictures from other sites, including guesses for larger copies.</li>
+        <li>To spot repeats, it keeps a small record of up to 500 saves on your device. It has no page addresses and nothing from incognito windows. You can turn it off or clear it.</li>
+      </ul>
     </section>
   </main>
   <footer class="wrap">
@@ -179,6 +178,7 @@
     <a href="https://github.com/MaxMil45/PointSave/blob/main/LICENSE">MIT licence</a>
     <a href="https://github.com/MaxMil45/PointSave">Source code</a>
     <a href="https://github.com/MaxMil45/PointSave/issues">Report an issue</a>
+    <a href="https://github.com/MaxMil45/PointSave/blob/main/site/CREDITS.md">Picture credits</a>
     <a href="privacy.html">Privacy policy</a>
   </footer>
 </body>
