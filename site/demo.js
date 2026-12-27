@@ -22,7 +22,7 @@ function simulate() {
   const label = document.createElement('small');
   label.textContent = 'Simulated save';
   const filename = document.createElement('strong');
-  filename.textContent = 'Stillwater.png';
+  filename.textContent = picture.alt + '.png';
   message.append(label, ' ', filename, ' Downloads\\Saved Images');
 
   const tick = document.createElement('span');

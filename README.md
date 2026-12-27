@@ -8,7 +8,7 @@
 </p>
 
 Point at a picture on a website, press **Alt+S**, and get a PNG. A free extension for Chrome and Edge.
-Saving a picture yourself often gets you a WebP, a tiny thumbnail or an ad opening in a new tab. PointSave gets you the picture.
+Saving a picture yourself often gets you a WebP, a tiny thumbnail or an ad opening in a new tab. PointSave gets you the picture. [See it on its website](https://pointsave.vercel.app).
 
 ![A picture saved at its full 2400 × 1600 size with one key press](docs/saved.png)
 
