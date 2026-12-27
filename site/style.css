@@ -281,6 +281,7 @@ button:hover { background: var(--tint); }
 .steps { list-style: none; padding: 0; counter-reset: step; }
 .steps li { padding-left: 3.1rem; position: relative; counter-increment: step; }
 .steps li + li { margin-top: 1.55rem; }
+.steps + p { margin-top: 1.55rem; }
 .steps li::before {
   content: counter(step);
   position: absolute;
@@ -334,7 +335,9 @@ summary:hover { text-decoration: underline; }
 details ul { max-width: 76ch; padding-left: 1.4rem; }
 details li + li { margin-top: .7rem; }
 #install .download, #install ol + p { margin-top: 1.6rem; }
-.privacy { align-items: center; }
+.privacy { align-items: start; }
+.privacy ul { margin: 0; padding-left: 1.2rem; }
+.privacy li + li { margin-top: .6rem; }
 footer { flex-wrap: wrap; padding-block: 2.5rem; border-top: 1px solid var(--line); }
 footer .brand { font-size: 1.25rem; }
 
@@ -368,7 +371,7 @@ footer .brand { font-size: 1.25rem; }
   .split > * + * { margin-top: 2.5rem; }
   .gallery { max-width: 680px; margin-inline: auto; }
   th, td { padding: .95rem; }
-  .privacy > p { margin-top: 1rem; }
+  .privacy > ul { margin-top: 1rem; }
 }
 
 @media (max-width: 740px) {
