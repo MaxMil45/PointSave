@@ -12,7 +12,7 @@ import puppeteer from 'puppeteer-core';
 import { agree } from './firstrun.test.mjs';
 import {
   buildExif, injectPngMeta, injectJpegMeta,
-  GIF_PALETTE, makeGifFrames, buildAnimatedGif, buildAnimatedWebp, buildApng, buildAvifPair,
+  GIF_PALETTE, makeGifFrames, drawAnimFrames, buildAnimatedGif, buildAnimatedWebp, buildApng, buildAvifPair,
   inspectFile, findSecrets, hasMetaLeak
 } from './cover-leak.mjs';
 
@@ -145,46 +145,22 @@ async function runBrowser(name, exe) {
     const animW = 300, animH = 200;
     const animSecret = [60, 40, 90, 60];
     const animDraw = [54, 34, 156, 106];
-    const drawAnimFrame = (mime, variant, frameIdx) => page.evaluate((w, h, mime, box, variant, frameIdx) => {
-      const c = document.createElement('canvas'); c.width = w; c.height = h;
-      const g = c.getContext('2d');
-      if (frameIdx === 1) {
-        g.fillStyle = variant === 'A' ? '#ff00dd' : '#00ff44';
-        g.fillRect(0, 0, w, h);
-        g.fillStyle = variant === 'A' ? '#ffee00' : '#ff6600';
-        for (let i = 0; i < w; i += 24) g.fillRect(i, 0, 12, h);
-      } else {
-        const gr = g.createLinearGradient(0, 0, w, h);
-        gr.addColorStop(0, '#2a4a7a'); gr.addColorStop(0.5, '#d8c29d'); gr.addColorStop(1, '#3b6b52');
-        g.fillStyle = gr; g.fillRect(0, 0, w, h);
-        for (let i = 0; i < 20; i++) {
-          g.fillStyle = `hsl(${(i * 47) % 360} 65% ${35 + (i % 4) * 12}%)`;
-          g.beginPath(); g.arc((i * 73 + 20) % w, (i * 53 + 15) % h, 14 + (i % 4) * 5, 0, Math.PI * 2); g.fill();
-        }
-        const [bx, by, bw, bh] = box;
-        g.fillStyle = variant === 'A' ? '#ff0028' : '#00ffdc';
-        g.fillRect(bx, by, bw, bh);
-        g.fillStyle = variant === 'A' ? '#ffff00' : '#2800ff';
-        g.fillRect(bx + 6, by + 6, bw - 12, bh - 12);
-      }
-      return c.toDataURL(mime, 1).split(',')[1];
-    }, animW, animH, mime, animSecret, variant, frameIdx).then(b => Buffer.from(b, 'base64'));
 
     files['p-a.gif'] = buildAnimatedGif(animW, animH, GIF_PALETTE, makeGifFrames(animW, animH, animSecret, 'A'), [300, 300],
       { comment: markersA[0], appMeta: xmpA, trail: Buffer.from(markersA[3]) });
     files['p-b.gif'] = buildAnimatedGif(animW, animH, GIF_PALETTE, makeGifFrames(animW, animH, animSecret, 'B'), [300, 300],
       { comment: markersB[0], appMeta: xmpB, trail: Buffer.from(markersB[3]) });
     files['p-a.webp'] = buildAnimatedWebp(animW, animH,
-      [await drawAnimFrame('image/webp', 'A', 0), await drawAnimFrame('image/webp', 'A', 1)], [3000, 3000],
+      await drawAnimFrames(page, animW, animH, animSecret, 'image/webp', 'A'), [3000, 3000],
       { exif: exifA, xmp: xmpA, trail: Buffer.from(markersA[3]) });
     files['p-b.webp'] = buildAnimatedWebp(animW, animH,
-      [await drawAnimFrame('image/webp', 'B', 0), await drawAnimFrame('image/webp', 'B', 1)], [3000, 3000],
+      await drawAnimFrames(page, animW, animH, animSecret, 'image/webp', 'B'), [3000, 3000],
       { exif: exifB, xmp: xmpB, trail: Buffer.from(markersB[3]) });
     files['p-apng-a.png'] = buildApng(
-      [await drawAnimFrame('image/png', 'A', 0), await drawAnimFrame('image/png', 'A', 1)], [3000, 3000],
+      await drawAnimFrames(page, animW, animH, animSecret, 'image/png', 'A'), [3000, 3000],
       { text: markersA[0], xmp: xmpA, exif: exifA, trail: Buffer.from(markersA[3]) });
     files['p-apng-b.png'] = buildApng(
-      [await drawAnimFrame('image/png', 'B', 0), await drawAnimFrame('image/png', 'B', 1)], [3000, 3000],
+      await drawAnimFrames(page, animW, animH, animSecret, 'image/png', 'B'), [3000, 3000],
       { text: markersB[0], xmp: xmpB, exif: exifB, trail: Buffer.from(markersB[3]) });
 
     // Build genuine tiled AVIF pair (600x400, secret tile [150..300, 100..200], coverDraw [140, 90, 310, 210]).

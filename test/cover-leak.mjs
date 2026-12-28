@@ -158,6 +158,33 @@ export function makeGifFrames(w, h, secretBox, variant) {
   return [f0, f1];
 }
 
+// Draw one frame of the animated pair. Frame 0 differs only in the secret box, frame 1 differs everywhere.
+const drawAnimFrame = (page, w, h, box, mime, variant, frameIdx) => page.evaluate((w, h, mime, box, variant, frameIdx) => {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  if (frameIdx === 1) {
+    g.fillStyle = variant === 'A' ? '#ff00dd' : '#00ff44';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = variant === 'A' ? '#ffee00' : '#ff6600';
+    for (let i = 0; i < w; i += 24) g.fillRect(i, 0, 12, h);
+  } else {
+    const gr = g.createLinearGradient(0, 0, w, h);
+    gr.addColorStop(0, '#2a4a7a'); gr.addColorStop(0.5, '#d8c29d'); gr.addColorStop(1, '#3b6b52');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 20; i++) {
+      g.fillStyle = `hsl(${(i * 47) % 360} 65% ${35 + (i % 4) * 12}%)`;
+      g.beginPath(); g.arc((i * 73 + 20) % w, (i * 53 + 15) % h, 14 + (i % 4) * 5, 0, Math.PI * 2); g.fill();
+    }
+    const [bx, by, bw, bh] = box;
+    g.fillStyle = variant === 'A' ? '#ff0028' : '#00ffdc';
+    g.fillRect(bx, by, bw, bh);
+    g.fillStyle = variant === 'A' ? '#ffff00' : '#2800ff';
+    g.fillRect(bx + 6, by + 6, bw - 12, bh - 12);
+  }
+  return c.toDataURL(mime, 1).split(',')[1];
+}, w, h, mime, box, variant, frameIdx).then(b => Buffer.from(b, 'base64'));
+export const drawAnimFrames = async (...args) => [await drawAnimFrame(...args, 0), await drawAnimFrame(...args, 1)];
+
 // 16-color GIF89a with fixed 5-bit LZW codes (clear code every 14 pixels), optional comment, app extension, and trailing bytes.
 export function buildAnimatedGif(w, h, palette16, frameIndices, delaysCs, { comment, appMeta, trail } = {}) {
   const out = [];
@@ -790,7 +817,6 @@ export async function runCoverLeakTests({ name, page, sw, A, B, dir, files, page
   // Build synthetic thumbnails + metadata-laden PNG, JPG, and WebP pairs (600x400, secret at [120, 80, 180, 120]).
   const W = 600, H = 400;
   const mainBox = [120, 80, 180, 120];
-  const drawBox = [132, 92, 156, 96]; // drawn inside the 180x120 secret region? No, draw OVER the whole secret region:
   const coverDraw = [110, 70, 310, 210]; // covers [110..310, 70..210], so [120..300, 80..200] is strictly inside.
   const thumbA = await makeThumb(255, 0, 40), thumbB = await makeThumb(0, 255, 220);
   const exifA = buildExif(markersA[2], thumbA), exifB = buildExif(markersB[2], thumbB);
@@ -927,8 +953,8 @@ export async function runCoverLeakTests({ name, page, sw, A, B, dir, files, page
   // Control: screenshot Crop -> Save WITHOUT cover box in JPG & WebP must differ.
   for (const fmt of ['jpg', 'webp']) {
     await sw.evaluate(f => chrome.storage.local.set({ format: f }), fmt);
-    const eA = await openShotCrop('leak_shotA'); await press('Enter'); const sA = await savedFile('Screenshot saved');
-    const eB = await openShotCrop('leak_shotB'); await press('Enter'); const sB = await savedFile('Screenshot saved');
+    await openShotCrop('leak_shotA'); await press('Enter'); const sA = await savedFile('Screenshot saved');
+    await openShotCrop('leak_shotB'); await press('Enter'); const sB = await savedFile('Screenshot saved');
     const px = await comparePixels(sA.bytes, mimeOf(sA.file), sB.bytes, mimeOf(sB.file), []);
     report(`coverLeak: control screenshot without box (${fmt}) differs`,
       px.diffPixels > 1000 && sha(sA.bytes) !== sha(sB.bytes) && sA.file.endsWith('.' + fmt),
@@ -1179,30 +1205,21 @@ export async function runCoverLeakTests({ name, page, sw, A, B, dir, files, page
     return count;
   }, buf.toString('base64'), mime);
 
-  const drawAnimCanvasFrame = (mime, variant, frameIdx) => page.evaluate((w, h, mime, box, variant, frameIdx) => {
-    const c = document.createElement('canvas'); c.width = w; c.height = h;
-    const g = c.getContext('2d');
-    if (frameIdx === 1) {
-      g.fillStyle = variant === 'A' ? '#ff00dd' : '#00ff44';
-      g.fillRect(0, 0, w, h);
-      g.fillStyle = variant === 'A' ? '#ffee00' : '#ff6600';
-      for (let i = 0; i < w; i += 24) g.fillRect(i, 0, 12, h);
-    } else {
-      const gr = g.createLinearGradient(0, 0, w, h);
-      gr.addColorStop(0, '#2a4a7a'); gr.addColorStop(0.5, '#d8c29d'); gr.addColorStop(1, '#3b6b52');
-      g.fillStyle = gr; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 20; i++) {
-        g.fillStyle = `hsl(${(i * 47) % 360} 65% ${35 + (i % 4) * 12}%)`;
-        g.beginPath(); g.arc((i * 73 + 20) % w, (i * 53 + 15) % h, 14 + (i % 4) * 5, 0, Math.PI * 2); g.fill();
-      }
-      const [bx, by, bw, bh] = box;
-      g.fillStyle = variant === 'A' ? '#ff0028' : '#00ffdc';
-      g.fillRect(bx, by, bw, bh);
-      g.fillStyle = variant === 'A' ? '#ffff00' : '#2800ff';
-      g.fillRect(bx + 6, by + 6, bw - 12, bh - 12);
-    }
-    return c.toDataURL(mime, 1).split(',')[1];
-  }, animW, animH, mime, animSecret, variant, frameIdx).then(b => Buffer.from(b, 'base64'));
+  // Cover details -> Copy (and Copy -> Save, Save -> Copy).
+  const runCopy = async (pageKey, w, h, box) => {
+    const e = await openCover(pageKey);
+    await dragPx(e, w, h, ...box);
+    const ready = await editor();
+    await resetClipboard();
+    await toastInfo('clipboard', -1);
+    await clickBtn('Copy picture');
+    await waitForToast('Copied');
+    const copied = await waitWritten();
+    await clickToastButton('Save');
+    const s = await savedFile('Saved');
+    const reCopied = await copyFromToast('Copy');
+    return { copied, saved: s.bytes, reCopied, boxes: toXYWH(ready.boxes) };
+  };
 
   // Make sure page is on localhost (secure context) before using ImageDecoder / VideoEncoder.
   await page.goto(`${A}/page?c=leak_pngA`, { waitUntil: 'load' });
@@ -1213,16 +1230,16 @@ export async function runCoverLeakTests({ name, page, sw, A, B, dir, files, page
   files['anim-b.gif'] = buildAnimatedGif(animW, animH, GIF_PALETTE, makeGifFrames(animW, animH, animSecret, 'B'), [300, 300],
     { comment: markersB[0], appMeta: xmpB, trail: Buffer.from(markersB[3]) });
   files['anim-a.webp'] = buildAnimatedWebp(animW, animH,
-    [await drawAnimCanvasFrame('image/webp', 'A', 0), await drawAnimCanvasFrame('image/webp', 'A', 1)], [3000, 3000],
+    await drawAnimFrames(page, animW, animH, animSecret, 'image/webp', 'A'), [3000, 3000],
     { exif: exifA, xmp: xmpA, trail: Buffer.from(markersA[3]) });
   files['anim-b.webp'] = buildAnimatedWebp(animW, animH,
-    [await drawAnimCanvasFrame('image/webp', 'B', 0), await drawAnimCanvasFrame('image/webp', 'B', 1)], [3000, 3000],
+    await drawAnimFrames(page, animW, animH, animSecret, 'image/webp', 'B'), [3000, 3000],
     { exif: exifB, xmp: xmpB, trail: Buffer.from(markersB[3]) });
   files['anim-a.png'] = buildApng(
-    [await drawAnimCanvasFrame('image/png', 'A', 0), await drawAnimCanvasFrame('image/png', 'A', 1)], [3000, 3000],
+    await drawAnimFrames(page, animW, animH, animSecret, 'image/png', 'A'), [3000, 3000],
     { text: markersA[0], xmp: xmpA, exif: exifA, trail: Buffer.from(markersA[3]) });
   files['anim-b.png'] = buildApng(
-    [await drawAnimCanvasFrame('image/png', 'B', 0), await drawAnimCanvasFrame('image/png', 'B', 1)], [3000, 3000],
+    await drawAnimFrames(page, animW, animH, animSecret, 'image/png', 'B'), [3000, 3000],
     { text: markersB[0], xmp: xmpB, exif: exifB, trail: Buffer.from(markersB[3]) });
 
   const animCases = [
@@ -1283,23 +1300,8 @@ export async function runCoverLeakTests({ name, page, sw, A, B, dir, files, page
       asA.text.includes(ANIM_NOTE) && asB.text.includes(ANIM_NOTE),
       { fileA: asA.file, outFcA, outFcB, hasNoAnimChunks, vsF0, dialogText: asA.dialogText, toastText: asA.text });
 
-    // Cover details -> Copy (and Copy -> Save, Save -> Copy).
-    const runAnimCopy = async pageKey => {
-      const e = await openCover(pageKey);
-      await dragPx(e, animW, animH, ...animDraw);
-      const ready = await editor();
-      await resetClipboard();
-      await toastInfo('clipboard', -1);
-      await clickBtn('Copy picture');
-      await waitForToast('Copied');
-      const copied = await waitWritten();
-      await clickToastButton('Save');
-      const s = await savedFile('Saved');
-      const reCopied = await copyFromToast('Copy');
-      return { copied, saved: s.bytes, reCopied, boxes: toXYWH(ready.boxes) };
-    };
-    const acpA = await runAnimCopy(`leak_${ac.key}A`);
-    const acpB = await runAnimCopy(`leak_${ac.key}B`);
+    const acpA = await runCopy(`leak_${ac.key}A`, animW, animH, animDraw);
+    const acpB = await runCopy(`leak_${ac.key}B`, animW, animH, animDraw);
     const cpRes = await fullCheck(`animated ${ac.key} cover-image Copy`, acpA.copied, 'image/png', acpB.copied, 'image/png', acpA.boxes);
     await fullCheck(`animated ${ac.key} cover-image Copy -> Save`, acpA.saved, 'image/png', acpB.saved, 'image/png', acpA.boxes);
     await fullCheck(`animated ${ac.key} cover-image Save -> Copy`, acpA.reCopied, 'image/png', acpB.reCopied, 'image/png', acpA.boxes);
@@ -1418,22 +1420,8 @@ export async function runCoverLeakTests({ name, page, sw, A, B, dir, files, page
     await sw.evaluate(() => chrome.storage.local.set({ format: 'png' }));
 
     // Cover details -> Copy, Copy -> Save, Save -> Copy for AVIF.
-    const runAvifCopy = async pageKey => {
-      const e = await openCover(pageKey);
-      await dragPx(e, W, H, ...avifDraw);
-      const ready = await editor();
-      await resetClipboard();
-      await toastInfo('clipboard', -1);
-      await clickBtn('Copy picture');
-      await waitForToast('Copied');
-      const copied = await waitWritten();
-      await clickToastButton('Save');
-      const s = await savedFile('Saved');
-      const reCopied = await copyFromToast('Copy');
-      return { copied, saved: s.bytes, reCopied, boxes: toXYWH(ready.boxes) };
-    };
-    const avcpA = await runAvifCopy('leak_avifA');
-    const avcpB = await runAvifCopy('leak_avifB');
+    const avcpA = await runCopy('leak_avifA', W, H, avifDraw);
+    const avcpB = await runCopy('leak_avifB', W, H, avifDraw);
     await fullCheck('cover-image Copy (clipboard PNG, avif input)', avcpA.copied, 'image/png', avcpB.copied, 'image/png', avcpA.boxes);
     await fullCheck('cover-image Copy -> Save (avif input)', avcpA.saved, 'image/png', avcpB.saved, 'image/png', avcpA.boxes);
     await fullCheck('cover-image Save -> Copy (clipboard PNG, avif input)', avcpA.reCopied, 'image/png', avcpB.reCopied, 'image/png', avcpA.boxes);
