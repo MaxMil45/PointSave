@@ -16,7 +16,7 @@ In order. Nothing has been submitted. Rules were checked on 23 December 2026. Do
    Upload `dist/PointSave-<version>.zip` to both stores. It has `manifest.json` at its root, as required ([Chrome: prepare](https://developer.chrome.com/docs/webstore/prepare), checked 23 December 2026).
 4. **Try that zip by hand** in Chrome and Edge: unzip it and load it unpacked. Try both shortcuts, the right-click item, the popup buttons and some real adverts. The tests have only been written for Windows. If you can, try a Mac or Linux too, because the stores will offer it there.
 5. **Check the first-run page.** The version you submit must explain what it handles and wait for agreement before doing anything on a page. Version 0.5.0 does not. Version 0.6.0 and later do (`welcome.html`). See [permissions.md](permissions.md#agreement-before-first-use).
-6. **Make the pictures** listed below.
+6. **Look at the pictures** listed below. They are all made.
 
 For the GitHub release, not the stores: `node scripts/build-zip.mjs --folder` writes `dist/PointSave.zip` with a `PointSave` folder inside, so the steps in the README stay true.
 
@@ -55,12 +55,12 @@ Each new upload needs a higher `version` in `manifest.json` ([Chrome: prepare](h
 | Icon in the zip | Both | 128 × 128 PNG | Required | **Have**: `extension/icons/128.png`. See the note below |
 | Small icons | Both | 16, 32 and 48 square | Used by the browser | **Have** |
 | Screenshots | Chrome | 1280 × 800 (or 640 × 400), 1 to 5 | At least 1 required | **Have**: [five](#screenshots) |
-| Small promo tile | Chrome | 440 × 280 PNG or JPEG | Optional. Items without one are shown after items with one | **Missing** |
-| Marquee | Chrome | 1400 × 560 PNG or JPEG | Optional | **Missing** |
-| Extension logo | Edge | Square. 300 × 300 recommended, 128 × 128 minimum | Required | **Have** at the minimum (`128.png`). 300 × 300 is **missing** |
+| Small promo tile | Chrome | 440 × 280 PNG or JPEG | Optional. Items without one are shown after items with one | **Have**: `store/pictures/small-tile-440x280.png` |
+| Marquee | Chrome | 1400 × 560 PNG or JPEG | Optional | **Have**: `store/pictures/large-tile-1400x560.png` |
+| Extension logo | Edge | Square. 300 × 300 recommended, 128 × 128 minimum | Required | **Have**: `store/pictures/logo-300.png` |
 | Screenshots | Edge | 1280 × 800 (or 640 × 480), up to 6 | Optional | **Have**: [five](#screenshots) |
-| Small promotional tile | Edge | 440 × 280 | Optional | **Missing** |
-| Large promotional tile | Edge | 1400 × 560 PNG | Optional | **Missing** |
+| Small promotional tile | Edge | 440 × 280 | Optional | **Have**: the same small tile |
+| Large promotional tile | Edge | 1400 × 560 PNG | Optional | **Have**: the same large tile |
 
 Sources: [Chrome: images](https://developer.chrome.com/docs/webstore/images) and [Edge: publish an extension](https://learn.microsoft.com/en-us/microsoft-edge/extensions/publish/publish-extension), checked 23 December 2026.
 
