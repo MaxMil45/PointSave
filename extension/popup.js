@@ -83,7 +83,9 @@
     document.getElementById('isoff').hidden = !!agreed;
     if (agreed) {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
-      const blocked = tab?.id != null && await chrome.action.getBadgeText({ tabId: tab.id }).catch(() => '') === '!';
+      const failed = tab?.id != null && await chrome.action.getBadgeText({ tabId: tab.id }).catch(() => '') === '!';
+      // The badge also marks a save that broke on an ordinary page, so ask the browser whether this one is off limits.
+      const blocked = failed && !await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => true }).then(() => true, () => false);
       document.getElementById('pageBlocked').hidden = !blocked;
       listRecent();
     } else {

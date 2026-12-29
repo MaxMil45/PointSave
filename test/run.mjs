@@ -834,6 +834,23 @@ async function suite(name, exe) {
         shown: document.getElementById('pageBlocked').checkVisibility(),
         text: document.getElementById('pageBlocked').textContent
       }));
+      // The same badge after a save that broke on an ordinary page must not blame the page.
+      await show(page, `${A}/page?c=webp`);
+      const ordinaryId = await sw.evaluate(async () => {
+        const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        await chrome.action.setBadgeText({ text: '!', tabId: t.id });
+        return t.id;
+      });
+      await popup.bringToFront();
+      await popup.evaluate(id => { chrome.tabs.query = async () => [{ id }]; }, ordinaryId);
+      await sw.evaluate(() => chrome.storage.local.set({ agreed: false }));
+      await popup.waitForSelector('#isoff', { visible: true });
+      await sw.evaluate(() => chrome.storage.local.set({ agreed: true }));
+      await popup.waitForSelector('#ison', { visible: true });
+      await wait(500);
+      const ordinaryShown = await popup.$eval('#pageBlocked', e => e.checkVisibility());
+      await sw.evaluate(id => chrome.action.setBadgeText({ text: '', tabId: id }), ordinaryId);
+      report('the ! badge on an ordinary page does not say the page is blocked', ordinaryId !== popupTabId && !ordinaryShown, { ordinaryId, popupTabId, ordinaryShown });
       await sw.evaluate(id => chrome.action.setBadgeText({ text: '', tabId: id }), popupTabId);
       report('the popup explains the ! badge on pages extensions cannot access',
         blockedSave.status === 'error' && blockedSave.badge === '!' && blockedNotice.shown &&
