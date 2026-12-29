@@ -530,23 +530,6 @@ async function pick(job, report, failed, opened) {
     return null;
   };
   if (!found.length) return { status: 'none', clear, screenshot: clear && job.kind !== 'canvas' ? null : await takeScreenshot() };
-  const matches = found.filter(c => c.match).sort((a, b) => b.w * b.h - a.w * a.h);
-  if (!matches.length) {
-    if (job.guess) return { status: 'none' };
-    // Only files the page named, already decoded here. Compare small samples across layers and retries
-    // so another address or resolution of one picture doesn't fill the chooser.
-    const options = [], previews = job.previews || [];
-    for (const c of found) {
-      if (previews.length >= 3) break;
-      if (job.guesses.includes(c.url)) continue;
-      const sample = Array.from(cells(c.pic, { x: 0, y: 0, w: c.w, h: c.h }, '#888'));
-      if (previews.some(other => same(sample, other, true))) continue;
-      const file = await output(job, c);
-      previews.push(sample);
-      options.push({ file, sample });
-    }
-    return { status: 'unsure', options, screenshot: await takeScreenshot() };
-  }
   // A bigger file with nothing extra in it is just a stretched copy of a smaller one.
   const lost = (c, factor, smaller) => c.type === 'svg' || c.animated ? null : detailLost(c.pic, factor, smaller);
   const copyOf = (big, c) => {
@@ -554,6 +537,31 @@ async function pick(job, report, failed, opened) {
     const extra = lost(big, 1, c.pic);
     return extra !== null && extra < STRETCHED * Math.min(4, big.w / c.w);
   };
+  const matches = found.filter(c => c.match).sort((a, b) => b.w * b.h - a.w * a.h);
+  if (!matches.length) {
+    if (job.guess) return { status: 'none' };
+    // Only files the page named, already decoded here. Compare small samples across layers and retries
+    // so another address or resolution of one picture doesn't fill the chooser, while keeping the sharpest copy.
+    const prior = job.previews || [], groups = [];
+    for (const c of found) {
+      if (job.guesses.includes(c.url)) continue;
+      const sample = Array.from(cells(c.pic, { x: 0, y: 0, w: c.w, h: c.h }, '#888'));
+      if (prior.some(other => same(sample, other, true))) continue;
+      const group = groups.find(g => same(sample, g.sample, true));
+      if (group) { group.items.push(c); continue; }
+      if (prior.length + groups.length >= 3) continue;
+      groups.push({ sample, items: [c] });
+    }
+    const options = [];
+    for (const { sample, items } of groups) {
+      items.sort((a, b) => b.w * b.h - a.w * a.h);
+      const chosen = items.find((m, i) => !items.slice(i + 1).some(c => copyOf(m, c))) || items[0];
+      const file = await output(job, chosen);
+      prior.push(sample);
+      options.push({ file, sample });
+    }
+    return { status: 'unsure', options, screenshot: await takeScreenshot() };
+  }
   const best = matches.find((m, i) => !matches.slice(i + 1).some(c => copyOf(m, c)));
   const detail = lost(best, 1.3), soft = detail !== null && detail < STRETCHED;
   report.push({ chosen: best.url.slice(0, 200), detail });

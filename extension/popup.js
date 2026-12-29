@@ -24,10 +24,15 @@
     document.getElementById('forgotten').textContent = 'Forgotten';
   };
   const commands = await chrome.commands.getAll();
-  const shortcut = name => commands.find(c => c.name === name)?.shortcut || 'no shortcut set';
-  document.getElementById('key').textContent = shortcut('save-image');
-  document.getElementById('copyKey').textContent = shortcut('copy-image');
-  document.getElementById('coverKey').textContent = shortcut('cover-image');
+  const shortcut = name => commands.find(c => c.name === name)?.shortcut || '';
+  const showKey = (id, name) => {
+    const el = document.getElementById(id), key = shortcut(name);
+    el.textContent = key || 'no shortcut set';
+    el.classList.toggle('unset', !key);
+    return !!key;
+  };
+  const allKeysSet = [showKey('key', 'save-image'), showKey('copyKey', 'copy-image'), showKey('coverKey', 'cover-image')].every(Boolean);
+  document.getElementById('missingKeyNote').hidden = allKeysSet;
   document.getElementById('folder').onclick = () => chrome.downloads.showDefaultFolder();
   document.getElementById('settings').onclick = () => chrome.tabs.create({ url: 'chrome://settings/downloads' });
   document.getElementById('keys').onclick = () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
@@ -76,8 +81,15 @@
     const { agreed } = await chrome.storage.local.get('agreed');
     document.getElementById('ison').hidden = !agreed;
     document.getElementById('isoff').hidden = !!agreed;
-    if (agreed) listRecent();
-    else { refresh++; recent.replaceChildren(); status.textContent = ''; }
+    if (agreed) {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+      const blocked = tab?.id != null && await chrome.action.getBadgeText({ tabId: tab.id }).catch(() => '') === '!';
+      document.getElementById('pageBlocked').hidden = !blocked;
+      listRecent();
+    } else {
+      document.getElementById('pageBlocked').hidden = true;
+      refresh++; recent.replaceChildren(); status.textContent = '';
+    }
   };
   const ask = async (op, trouble) => {
     const done = await chrome.runtime.sendMessage({ to: 'background', op }).catch(() => false);

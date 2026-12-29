@@ -794,13 +794,50 @@ async function suite(name, exe) {
       const records = () => sw.evaluate(async () => (await chrome.downloads.search({})).length);
       const count = await records(), n = fs.readdirSync(dir).length;
       const popup = await popupPage();
-      const keys = await popup.evaluate(() => [...document.querySelectorAll('kbd')].map(k => k.textContent));
+      const popupKeys = await popup.evaluate(() => ({
+        keys: [...document.querySelectorAll('kbd')].map(k => k.textContent),
+        unset: [...document.querySelectorAll('kbd')].map(k => k.classList.contains('unset')),
+        noteShown: document.getElementById('missingKeyNote').checkVisibility(),
+        blockedShown: document.getElementById('pageBlocked').checkVisibility()
+      }));
       const shortcuts = await sw.evaluate(async () => {
         const commands = await chrome.commands.getAll();
         return ['save-image', 'copy-image', 'cover-image'].map(name => commands.find(c => c.name === name)?.shortcut ?? null);
       });
-      report('the popup shows every shortcut assignment', shortcuts.every(s => s !== null) &&
-        keys.join() === shortcuts.map(s => s || 'no shortcut set').join(), { keys, shortcuts });
+      report('the popup shows every shortcut assignment and guides when one is missing', shortcuts.every(s => s !== null) &&
+        popupKeys.keys.join() === shortcuts.map(s => s || 'no shortcut set').join() &&
+        popupKeys.unset.join() === shortcuts.map(s => !s).join() &&
+        popupKeys.noteShown === shortcuts.some(s => !s) && !popupKeys.blockedShown, { popupKeys, shortcuts });
+      // Trying to save on a restricted browser page sets badge '!', which the popup explains.
+      const restricted = await browser.newPage();
+      await restricted.goto(name === 'edge' ? 'edge://extensions' : 'chrome://extensions');
+      await restricted.bringToFront();
+      const blockedSave = await sw.evaluate(async () => {
+        const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        const r = await saveFromTab(t, false, false, false);
+        return { status: r.status, badge: await chrome.action.getBadgeText({ tabId: t.id }) };
+      });
+      await restricted.close();
+      await popup.bringToFront();
+      const popupTabId = await sw.evaluate(async () => {
+        const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        await chrome.storage.local.set({ agreed: false });
+        return t.id;
+      });
+      await popup.waitForSelector('#isoff', { visible: true });
+      await sw.evaluate(async id => {
+        await chrome.action.setBadgeText({ text: '!', tabId: id });
+        await chrome.storage.local.set({ agreed: true });
+      }, popupTabId);
+      await popup.waitForSelector('#pageBlocked', { visible: true, timeout: 5000 }).catch(() => {});
+      const blockedNotice = await popup.evaluate(() => ({
+        shown: document.getElementById('pageBlocked').checkVisibility(),
+        text: document.getElementById('pageBlocked').textContent
+      }));
+      await sw.evaluate(id => chrome.action.setBadgeText({ text: '', tabId: id }), popupTabId);
+      report('the popup explains the ! badge on pages extensions cannot access',
+        blockedSave.status === 'error' && blockedSave.badge === '!' && blockedNotice.shown &&
+        /regular website/.test(blockedNotice.text), { blockedSave, blockedNotice });
       await popup.close();
       await show(page, `${A}/page?c=webp`);
       await toastInfo('clipboard');
@@ -926,9 +963,12 @@ async function suite(name, exe) {
       const said = [];
       for (const name of ['Trips', 'Work. ', '../up', 'C:\\up', 'nul', 'trips', 'saved images', 'Rock & Roll']) said.push(await add(name));
       const kept = await stored();
-      report('the options page adds safe names and says why it refuses others', kept.saveFolders?.join() === 'Trips,Work,Rock & Roll' && kept.saveFolder === undefined && said[0] === 'Trips added.' &&
-        said[1].startsWith('Added as Work') && said[2].includes('inside Downloads') && said[3] === said[2] && said[4].includes('won’t take') && said[5].startsWith('Trips is already') && said[6].startsWith('Saved Images is already'), { kept, said });
+      report('the options page adds safe names, selects the new folder, and says why it refuses others', kept.saveFolders?.join() === 'Trips,Work,Rock & Roll' && kept.saveFolder === 'Rock & Roll' &&
+        said[0] === 'Trips added. Pictures will now save there.' && said[1].startsWith('Added as Work') && said[1].includes('Pictures will now save there.') &&
+        said[2].includes('inside Downloads') && said[3] === said[2] && said[4].includes('won’t take') && said[5].startsWith('Trips is already') && said[6].startsWith('Saved Images is already'), { kept, said });
       await shot(options, 'folders.png');
+      const autoChosen = await save();
+      report('saving right after adding a folder uses that folder', path.dirname(autoChosen) === 'Rock & Roll', autoChosen);
 
       await popup.bringToFront();
       await popup.waitForFunction(() => document.querySelectorAll('#saveTo option').length === 4);
@@ -1095,6 +1135,20 @@ async function suite(name, exe) {
       await go(true);
       const copy = await toastInfo();
       report('when copying, the same notice says nothing was copied', /^Not copied/.test(copy.text) && copy.labels.join() === 'Copy this one,Copy screenshot,Crop' && /only the part you can see/.test(copy.text), copy);
+      // When an unconfirmed picture has a small preview and a sharper srcset copy (plus a stretched fake), offer the sharp copy.
+      pages.unsure_srcset = at('/small.png', 'style="filter:brightness(0)" srcset="/small.png 300w, /a.png 600w" sizes="100px" data-full="/fake.png"');
+      await show(page, `${A}/page?c=unsure_srcset`);
+      const beforeSharp = count(), sharpUnsure = await go(), sharpPrompt = await toastInfo('synthetic', 0);
+      if (sharpPrompt.at) await page.mouse.click(...sharpPrompt.at);
+      let sharpSaved;
+      for (let i = 0; i < 40 && !sharpSaved; i++) {
+        await wait(100);
+        if ((await toastInfo()).text?.startsWith('Saved'))
+          sharpSaved = await sw.evaluate(async () => (await chrome.downloads.search({ state: 'complete', orderBy: ['-endTime'], limit: 1 }))[0]?.filename);
+      }
+      report('an unconfirmed responsive picture offers the sharpest non-stretched copy, not the small preview',
+        sharpUnsure.status === 'unsure' && sharpPrompt.text?.includes('600 × 400') && count() === beforeSharp + 1 &&
+        !!sharpSaved && sha(fs.readFileSync(sharpSaved)) === sha(files['a.png']), { sharpUnsure, sharpPrompt, sharpSaved });
     }
     if (!only || only.includes('twotabs')) {
       // Two tabs on different sites, saving pictures from the same third site at once.

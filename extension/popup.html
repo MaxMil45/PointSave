@@ -2,7 +2,8 @@
 <style>
 :root{color-scheme:light dark}body{width:354px;margin:0;padding:12px 16px;font:14px/1.35 "Segoe UI",sans-serif}
 h1{font-size:16px;margin:0 0 8px}p{margin:0 0 12px}kbd{padding:1px 6px;border:1px solid #8888;border-radius:4px;font:inherit;font-weight:600}
-.shortcuts{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center}.shortcuts kbd{text-align:center}
+.shortcuts{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center}.shortcuts kbd{text-align:center}.shortcuts kbd.unset{border-style:dashed;opacity:.8;font-weight:400}
+.warn{margin:0 0 10px;padding:8px 10px;border-left:3px solid #e3a008;border-radius:4px;background:#e3a0081c;font-size:13px}
 fieldset{margin:0;padding:0;border:0}legend{font-weight:600;padding:0}
 .formats{display:grid;grid-template-columns:1fr 1fr}.formats label{margin:3px 0}.formats input{vertical-align:-1px}
 label{display:block;margin:6px 0}button{margin-top:10px;padding:5px 10px;font:inherit;cursor:pointer}
@@ -22,9 +23,11 @@ li button:hover,.row .small:hover{background:#8882}button:focus-visible{outline:
 <button id="setup" style="margin-top:0">Read and turn on</button>
 </div>
 <div id="ison" hidden>
+<p id="pageBlocked" class="warn" role="status" hidden><b>PointSave can’t work on this page.</b> Browsers block extensions on browser pages, extension pages, stores, and local files unless enabled in extension settings. Try it on a regular website.</p>
 <p class="shortcuts"><kbd id="key">Alt+S</kbd> Save the picture under the mouse
 <kbd id="copyKey">Alt+C</kbd> Copy a PNG without saving
 <kbd id="coverKey">Alt+Shift+S</kbd> Cover private details, then save</p>
+<p id="missingKeyNote" class="note" style="margin:-6px 0 10px" hidden>Use <b>Change shortcuts</b> below to set a missing shortcut.</p>
 <fieldset aria-describedby="formatHelp">
 <legend>Save pictures as</legend>
 <div class="formats">
