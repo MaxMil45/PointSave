@@ -27,12 +27,13 @@
   const shortcut = name => commands.find(c => c.name === name)?.shortcut || '';
   const showKey = (id, name) => {
     const el = document.getElementById(id), key = shortcut(name);
-    el.textContent = key || 'no shortcut set';
+    el.textContent = key || 'not set';
     el.classList.toggle('unset', !key);
     return !!key;
   };
   const allKeysSet = [showKey('key', 'save-image'), showKey('copyKey', 'copy-image'), showKey('coverKey', 'cover-image')].every(Boolean);
-  document.getElementById('missingKeyNote').hidden = allKeysSet;
+  document.getElementById('keys').classList.toggle('wanted', !allKeysSet);
+  document.getElementById('keys').title = allKeysSet ? '' : 'Set the missing shortcut here';
   document.getElementById('folder').onclick = () => chrome.downloads.showDefaultFolder();
   document.getElementById('settings').onclick = () => chrome.tabs.create({ url: 'chrome://settings/downloads' });
   document.getElementById('keys').onclick = () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });

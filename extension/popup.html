@@ -15,7 +15,7 @@ li b{font-weight:600}li button,.row .small{margin:0;padding:5px 8px;border:1px s
 li button:hover,.row .small:hover{background:#8882}button:focus-visible{outline:2px solid #5085ff;outline-offset:2px}
 #recentStatus{margin:0}.tools{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px}
 .tools button{margin:0;border:1px solid #8886;border-radius:5px;background:#8881;color:inherit}
-.tools button:hover{background:#8883}
+.tools button:hover{background:#8883}.tools button.wanted{border-color:#e3a008;background:#e3a0081c}
 </style>
 <h1>PointSave</h1>
 <div id="isoff" hidden>
@@ -27,7 +27,6 @@ li button:hover,.row .small:hover{background:#8882}button:focus-visible{outline:
 <p class="shortcuts"><kbd id="key">Alt+S</kbd> Save the picture under the mouse
 <kbd id="copyKey">Alt+C</kbd> Copy a PNG without saving
 <kbd id="coverKey">Alt+Shift+S</kbd> Cover private details, then save</p>
-<p id="missingKeyNote" class="note" style="margin:-6px 0 10px" hidden>Use <b>Change shortcuts</b> below to set a missing shortcut.</p>
 <fieldset aria-describedby="formatHelp">
 <legend>Save pictures as</legend>
 <div class="formats">

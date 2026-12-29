@@ -797,7 +797,7 @@ async function suite(name, exe) {
       const popupKeys = await popup.evaluate(() => ({
         keys: [...document.querySelectorAll('kbd')].map(k => k.textContent),
         unset: [...document.querySelectorAll('kbd')].map(k => k.classList.contains('unset')),
-        noteShown: document.getElementById('missingKeyNote').checkVisibility(),
+        pointed: document.getElementById('keys').classList.contains('wanted'),
         blockedShown: document.getElementById('pageBlocked').checkVisibility()
       }));
       const shortcuts = await sw.evaluate(async () => {
@@ -805,9 +805,9 @@ async function suite(name, exe) {
         return ['save-image', 'copy-image', 'cover-image'].map(name => commands.find(c => c.name === name)?.shortcut ?? null);
       });
       report('the popup shows every shortcut assignment and guides when one is missing', shortcuts.every(s => s !== null) &&
-        popupKeys.keys.join() === shortcuts.map(s => s || 'no shortcut set').join() &&
+        popupKeys.keys.join() === shortcuts.map(s => s || 'not set').join() &&
         popupKeys.unset.join() === shortcuts.map(s => !s).join() &&
-        popupKeys.noteShown === shortcuts.some(s => !s) && !popupKeys.blockedShown, { popupKeys, shortcuts });
+        popupKeys.pointed === shortcuts.some(s => !s) && !popupKeys.blockedShown, { popupKeys, shortcuts });
       // Trying to save on a restricted browser page sets badge '!', which the popup explains.
       const restricted = await browser.newPage();
       await restricted.goto(name === 'edge' ? 'edge://extensions' : 'chrome://extensions');
