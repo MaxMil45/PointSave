@@ -18,7 +18,7 @@ Saving a picture yourself often gets you a WebP, a tiny thumbnail or an ad openi
 | **Alt+C** | Copy it as a PNG without saving a file |
 | **Alt+Shift+S** | Cover names, faces or account numbers first, then save or copy |
 
-You can also right-click and choose **Save image as PNG**. The message that appears has **Copy**, and **Undo** to delete the save. If a shortcut is already used by your browser (such as **Alt+C** in Edge) or another extension, set one under **Change shortcuts** in the PointSave popup.
+You can also right-click and open **PointSave** to **Save image as PNG**, **Copy image as PNG**, or **Cover details**. The message after saving has **Copy**, and **Undo** to delete the save. If a shortcut is already used by your browser (such as **Alt+C** in Edge) or another extension, set one under **Change shortcuts** in the PointSave popup.
 
 ## Install
 
@@ -29,7 +29,7 @@ You can also right-click and choose **Save image as PNG**. The message that appe
 
 ## What it does
 
-- **Saves a PNG by default.** Choose PNG, Original file, JPG or WebP in the popup. The right-click item follows your choice. Matching files and animations keep their original bytes. JPG turns transparent areas white. If a JPG or WebP conversion fails, PointSave tells you and uses PNG. Copy always gives you a PNG.
+- **Saves a PNG by default.** Choose PNG, Original file, JPG or WebP in the popup. The right-click save item follows your choice. Matching files and animations keep their original bytes. JPG turns transparent areas white. If a JPG or WebP conversion fails, PointSave tells you and uses PNG. Copy always gives you a PNG.
 - **Looks for the biggest version.** It tries the larger copies a page lists, and likely addresses for others.
 - **Checks before it saves.** The file is compared with what is on your screen. If it can't confirm a match, it asks. When there are several possibilities, pick from up to three previews with a click or use the arrow keys and Enter. Escape dismisses the chooser.
 - **Reaches awkward pictures.** Backgrounds, pictures under invisible layers, ads inside frames, tilted pictures, and single icons from a sheet.

@@ -39,7 +39,7 @@ Stores locally (never synced) whether the user has agreed to turn the extension 
 ### contextMenus
 
 ```text
-Adds one right-click item, "Save image as PNG" by default. Its title follows the chosen file type. It appears on page areas, links and frames as well as images, because many pictures are backgrounds or sit under other layers.
+Adds right-click items under "PointSave" to save the image (whose title follows the chosen file type), copy it as PNG, cover private details before saving or copying, and save to any folders the user added inside Downloads. They appear on page areas, links and frames as well as images, because many pictures are backgrounds or sit under other layers.
 ```
 
 ### declarativeNetRequestWithHostAccess
@@ -95,7 +95,7 @@ Manifest V3 requires all logic to be in the package. Fetching things such as ima
 | Origin of the page | Sent as the Referer to those hosts | `background.js` 45–51 |
 | Retry from inside the page | If the file cannot be fetched or confirmed, the page itself fetches it once more. The page's own referrer rules apply, so this can include the full page address | `background.js` 195–201; `content.js` 415–420 |
 | Recent saves | The popup queries completed local PointSave downloads marked as normal saves, filters by extension ID, existence and private status, and shows up to three names and times. No new list is kept | `popup.js`, `background.js` |
-| Clipboard | The copy shortcut and copy buttons write a PNG. Copying alone makes no download or saved-picture entry. Animations copy as a still. There is no clipboard read or extra permission | `content.js`, `background.js`, `offscreen.js` |
+| Clipboard | The copy shortcut, right-click Copy item and copy buttons write a PNG. Copying alone makes no download or saved-picture entry. Animations copy as a still. There is no clipboard read or extra permission | `content.js`, `background.js`, `offscreen.js` |
 | The finished download | Its name, size and state are read back, to report the result | `background.js` 219–229 |
 | File name | From the picture's description or the page title. With the optional name pattern on, from the parts the user chose: the top page's hostname and title, the file name in the picture's address, the description, date, time and a counter. Private windows ignore the pattern | `offscreen.js`, `names.js`, `background.js` |
 | Own folders | None at first. Names the user types become folders inside Downloads and appear in the file path and download record. A folder picked in a private window isn't remembered | `options.js`, `popup.js`, `background.js` |
@@ -191,7 +191,7 @@ It must be `<all_urls>`, or `activeTab` has to be added for the snapshot. Stores
 | `offscreen` | None listed | The service worker has no `URL.createObjectURL` ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/URL/createObjectURL_static), checked 23 December 2026) and cannot decode SVG through `Image` |
 | `scripting` | None listed | Cannot call into frames as written, register the content script after the user agrees, or add it to tabs already open |
 | `storage` | None listed | The record of the agreement, the file type, own folder, website folder and repeat-alert settings, and the local saved-picture fingerprints. The service worker and the content script both read the agreement, and neither can use the extension's `localStorage` |
-| `contextMenus` | None listed | The right-click item |
+| `contextMenus` | None listed | The right-click menu items |
 | `declarativeNetRequestWithHostAccess` | None listed | Sites that check the Referer refuse the file. The retry from inside the page (`background.js` 195–201) is bound by the site's cross-origin rules, so it does not cover them all. How many sites this affects has not been measured |
 
 Warnings are from the [permissions list](https://developer.chrome.com/docs/extensions/reference/permissions-list) (checked 23 December 2026).

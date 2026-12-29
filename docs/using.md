@@ -2,15 +2,15 @@
 
 ## Save and copy
 
-Put the mouse on it and press **Alt+S**, or right-click and choose **Save image as PNG**. It goes straight to `Downloads\Saved Images`. Press **Copy** on the message to paste a PNG into a chat or document, or **Undo** to delete the save. **Copy still** takes one frame of an animation.
+Put the mouse on it and press **Alt+S**, or right-click and choose **PointSave > Save image as PNG**. It goes straight to `Downloads\Saved Images`. Press **Copy** on the message to paste a PNG into a chat or document, or **Undo** to delete the save. **Copy still** takes one frame of an animation.
 
-Press **Alt+C** to copy a PNG without saving a file. If the browser needs a click, press **Copy** on the message. Choose **Save** afterwards to keep a file too. The same checks, warnings and picture chooser apply. If your browser (such as Edge) or another extension already uses **Alt+C**, set another shortcut under **Change shortcuts** in the PointSave popup.
+Press **Alt+C**, or right-click and choose **PointSave > Copy image as PNG**, to copy a PNG without saving a file. If the browser needs a click, press **Copy** on the message. Choose **Save** afterwards to keep a file too. The same checks, warnings and picture chooser apply. If your browser (such as Edge) or another extension already uses **Alt+C**, set another shortcut under **Change shortcuts** in the PointSave popup.
 
-Press **Alt+Shift+S** to cover names, faces or account numbers before a picture is saved. Alt+S stays as quick as ever.
+Press **Alt+Shift+S**, or right-click and choose **PointSave > Cover details**, to cover names, faces or account numbers before a picture is saved. Alt+S stays as quick as ever.
 
 ## Cover private details
 
-Alt+Shift+S opens the picture. Drag over each detail, or press **B** for a box you can move with the arrows. **Undo box** and **Clear boxes** take them back. Check or edit the file name right in the dialog, or press **Use neutral name** to save as `Covered image.png`. Then save or copy. PointSave replaces the covered pixels with solid black and makes a new PNG from the result, at full size and without the original's hidden data. There is no blur option, because blur can sometimes be reversed. An animation becomes a still of its first frame, and the editor says so.
+Alt+Shift+S or **PointSave > Cover details** opens the picture. Drag over each detail, or press **B** for a box you can move with the arrows. **Undo box** and **Clear boxes** take them back. Check or edit the file name right in the dialog, or press **Use neutral name** to save as `Covered image.png`. Then save or copy. PointSave replaces the covered pixels with solid black and makes a new PNG from the result, at full size and without the original's hidden data. There is no blur option, because blur can sometimes be reversed. An animation becomes a still of its first frame, and the editor says so.
 
 ## When it can't get the file
 

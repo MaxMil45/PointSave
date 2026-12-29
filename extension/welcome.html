@@ -30,7 +30,7 @@ button{padding:8px 14px;font:inherit;cursor:pointer}#agree{margin:22px 0 10px;fo
     <h2>What stays on your computer</h2>
     <ul>
       <li>PointSave never sends your mouse position, the snapshot, your settings or your saved-picture fingerprints anywhere. If the file is unavailable, <b>Save screenshot</b> saves the visible picture area. <b>Crop</b> lets you select a smaller part, cover private details with solid boxes, and check or change the file name before you save or copy it. You can also open any picture to cover details first. The uncovered picture is not saved. <b>Copy screenshot</b> puts the picture area on the clipboard. The rest of the snapshot is discarded.</li>
-      <li>Only when you use the copy shortcut or choose a copy button, PointSave puts the picture on your clipboard as a PNG. Animations copy as a still. It never reads the clipboard.</li>
+      <li>Only when you use the copy shortcut, a copy button or the right-click Copy item, PointSave puts the picture on your clipboard as a PNG. Animations copy as a still. It never reads the clipboard.</li>
       <li>The developer receives nothing. There is no server, account, advert or tracking.</li>
     </ul>
     <h2>What websites can see</h2>
@@ -43,15 +43,15 @@ button{padding:8px 14px;font:inherit;cursor:pointer}#agree{margin:22px 0 10px;fo
 </section>
 <section id="on" hidden>
   <h1 tabindex="-1">PointSave is on</h1>
-  <p id="haskey">Point at a picture and press <kbd id="key"></kbd>, or right-click it to save.</p>
+  <p id="haskey">Point at a picture and press <kbd id="key"></kbd>, or right-click and open <b>PointSave</b> to save, copy or cover details.</p>
   <div id="nokey" hidden>
-    <p>Right-click a picture to save it.</p>
+    <p>Right-click a picture and open <b>PointSave</b> to save, copy or cover details.</p>
     <p>No keyboard shortcut is set. Another extension may already use Alt+S.</p>
     <p><button id="keys">Choose a shortcut</button></p>
   </div>
   <p>Pictures go to <b>Saved Images</b> in your downloads folder. Add other folders there with <b>Folders…</b> in the popup. The default is PNG. Choose Original file, JPG or WebP in the popup. JPG turns transparent areas white. Animations keep their format.</p>
-  <p id="copyTip">Press <kbd id="copyKey"></kbd> to copy a PNG without saving a file. If prompted, press <b>Copy</b>. Choose <b>Save</b> afterwards to keep a file too.</p>
-  <p id="coverTip">Press <kbd id="coverKey"></kbd> to cover private details before saving or copying.</p>
+  <p id="copyTip">Press <kbd id="copyKey"></kbd> (or right-click <b>PointSave &gt; Copy image as PNG</b>) to copy a PNG without saving a file. If prompted, press <b>Copy</b>. Choose <b>Save</b> afterwards to keep a file too.</p>
+  <p id="coverTip">Press <kbd id="coverKey"></kbd> (or right-click <b>PointSave &gt; Cover details</b>) to cover private details before saving or copying.</p>
   <div id="missingKeys" hidden>
     <p id="missingKeysText"></p>
     <p><button id="missingKeysBtn">Choose a shortcut</button></p>
