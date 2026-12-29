@@ -1374,6 +1374,208 @@ async function suite(name, exe) {
         vidState.state >= 2 && vidState.w > 0 && prot.status === 'none' && prot.shot && /protected video/i.test(protMsg.text || '') && protMsg.labels?.includes('Save screenshot'),
         { vidState, status: prot.status, shot: prot.shot, text: protMsg.text, labels: protMsg.labels });
     }
+    if (!only || only.includes('menu')) {
+      const reportMenu = (label, pass, info) => report(`menu: ${label}`, pass, info);
+      const perms = await sw.evaluate(() => chrome.runtime.getManifest().permissions);
+      reportMenu('manifest adds no new permissions',
+        perms.join() === 'downloads,offscreen,scripting,storage,contextMenus,declarativeNetRequestWithHostAccess', perms);
+
+      // Spy on chrome.contextMenus.removeAll / create to inspect what buildMenu() registers.
+      const spyMenu = () => sw.evaluate(() => {
+        const log = globalThis.__menuItems = [];
+        const realRemove = globalThis.__realRemoveAll = chrome.contextMenus.removeAll.bind(chrome.contextMenus);
+        const realCreate = globalThis.__realCreate = chrome.contextMenus.create.bind(chrome.contextMenus);
+        chrome.contextMenus.removeAll = () => { log.length = 0; return realRemove(); };
+        chrome.contextMenus.create = (props, cb) => {
+          log.push({ id: props.id, title: props.title, type: props.type || 'normal' });
+          return realCreate(props, cb);
+        };
+      });
+      const unspyMenu = () => sw.evaluate(() => {
+        if (globalThis.__realRemoveAll) chrome.contextMenus.removeAll = globalThis.__realRemoveAll;
+        if (globalThis.__realCreate) chrome.contextMenus.create = globalThis.__realCreate;
+        delete globalThis.__menuItems;
+      });
+      const readMenu = () => sw.evaluate(async () => { await menuQueue; return globalThis.__menuItems; });
+
+      await spyMenu();
+      try {
+        await sw.evaluate(async () => { await chrome.storage.local.remove(['saveFolders', 'saveFolder']); await chrome.storage.local.set({ format: 'png' }); await buildMenu(); });
+        const def = await readMenu();
+        reportMenu('default menu has Save, Copy image as PNG, and Cover details',
+          def.map(i => i.id).join() === 'save,copy,cover' &&
+          def.map(i => i.title).join('|') === 'Save image as PNG|Copy image as PNG|Cover details', def);
+
+        await sw.evaluate(async () => { await chrome.storage.local.set({ format: 'jpg' }); await menuQueue; });
+        const jpg = await readMenu();
+        reportMenu('format change updates Save title and keeps Copy image as PNG and Cover details',
+          jpg[0]?.title === 'Save image as JPG' && jpg[1]?.title === 'Copy image as PNG' && jpg[2]?.title === 'Cover details', jpg);
+
+        // Pre-existing user folders before an update still appear and keep to:<folder> ids.
+        await sw.evaluate(async () => { await chrome.storage.local.set({ format: 'png', saveFolders: ['Trips', 'Rock & Roll'], saveFolder: 'Trips' }); await buildMenu(); });
+        const withFolders = await readMenu();
+        reportMenu('pre-existing folders keep to:<folder> items beside Copy and Cover details',
+          withFolders.map(i => i.id).join() === 'save,copy,cover,folders,to:Saved Images,to:Trips,to:Rock & Roll' &&
+          withFolders.find(i => i.id === 'to:Rock & Roll')?.title === 'Save to Rock && Roll', withFolders);
+
+        // Turning PointSave off and on (and concurrent rebuilds) leaves no duplicate menu items.
+        await sw.evaluate(async () => {
+          await chrome.storage.local.set({ agreed: false });
+          await chrome.storage.local.set({ agreed: true });
+          await Promise.all([buildMenu(), buildMenu()]);
+          await menuQueue;
+        });
+        const afterToggle = await readMenu();
+        const uniqueIds = new Set(afterToggle.map(i => i.id)).size;
+        reportMenu('turning off and on creates no duplicate menu items',
+          afterToggle.length === withFolders.length && uniqueIds === afterToggle.length, afterToggle);
+      } finally {
+        await unspyMenu();
+        await sw.evaluate(async () => { await chrome.storage.local.remove(['saveFolders', 'saveFolder']); await chrome.storage.local.set({ format: 'png', agreed: true }); await buildMenu(); });
+      }
+
+      // Helper: right-click at (x, y) and dispatch the real contextMenus.onClicked handler.
+      // Native OS/browser right-click menus cannot be clicked by Puppeteer, so this drives the exact click handler.
+      const rightClickMenu = async (menuItemId, x = 170, y = 120) => {
+        await page.mouse.move(5, 5);
+        await page.mouse.move(x, y, { steps: 4 });
+        await wait(200);
+        await page.mouse.click(x, y, { button: 'right' });
+        await wait(150);
+        await sw.evaluate(async menuItemId => {
+          const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          chrome.contextMenus.onClicked.dispatch({ menuItemId }, t);
+        }, menuItemId);
+      };
+      const waitEditor = async () => {
+        for (let i = 0; i < 40; i++) { const e = await toastInfo('editor'); if (e.shot) return e; await wait(100); }
+        return {};
+      };
+
+      // Normal picture: Copy image as PNG (no file saved) and Cover details (draws box, saves covered PNG).
+      const beforeNormal = fs.readdirSync(dir).length;
+      await page.goto(`${A}/page?c=webp`, { waitUntil: 'networkidle0' }); await page.bringToFront(); await wait(300);
+      await toastInfo('clipboard');
+      await rightClickMenu('copy');
+      const copiedWebp = await waitForToast('Copied');
+      reportMenu('right-click Copy copies PNG without saving a file',
+        copiedWebp.written === 'image/png,600,400' && fs.readdirSync(dir).length === beforeNormal, copiedWebp);
+
+      await rightClickMenu('cover');
+      const coverEd = await waitEditor();
+      let coverSaved = false;
+      if (coverEd.shot) {
+        await page.mouse.move(coverEd.x + coverEd.w * 0.2, coverEd.y + coverEd.h * 0.2); await page.mouse.down();
+        await page.mouse.move(coverEd.x + coverEd.w * 0.5, coverEd.y + coverEd.h * 0.5, { steps: 4 }); await page.mouse.up();
+        await page.keyboard.press('Enter');
+        const done = await waitForToast('Saved');
+        coverSaved = !!done.text?.startsWith('Saved') && fs.readdirSync(dir).length === beforeNormal + 1;
+      }
+      reportMenu('right-click Cover details opens editor ready to draw and saves covered PNG',
+        coverEd.pressed === 'true' && coverEd.size === '600 × 400 px' && coverSaved, { pressed: coverEd.pressed, size: coverEd.size, coverSaved });
+
+      // Pre-existing folder save via right-click to:<folder>.
+      await sw.evaluate(async () => { await chrome.storage.local.set({ saveFolders: ['Trips'], saveFolder: 'Trips' }); await buildMenu(); });
+      await page.goto(`${A}/page?c=png`, { waitUntil: 'networkidle0' }); await page.bringToFront(); await wait(300);
+      await rightClickMenu('to:Trips');
+      const folderToast = await waitForToast('Saved to Trips');
+      const folderFile = await sw.evaluate(async () => (await chrome.downloads.search({ state: 'complete', orderBy: ['-endTime'], limit: 1 }))[0]?.filename);
+      reportMenu('right-click folder item still saves to user folder',
+        folderToast.text?.startsWith('Saved to Trips') && path.dirname(path.relative(dl, folderFile || '')) === 'Trips', { folderToast, folderFile });
+      await sw.evaluate(async () => { await chrome.storage.local.remove(['saveFolders', 'saveFolder']); await buildMenu(); });
+
+      // Picture inside a cross-origin frame (ad).
+      await page.goto(`${A}/page?c=ad`, { waitUntil: 'networkidle0' }); await page.bringToFront(); await wait(300);
+      await toastInfo('clipboard');
+      await rightClickMenu('copy', 220, 160);
+      const frameCopied = await waitForToast('Copied');
+      await rightClickMenu('cover', 220, 160);
+      const frameCover = await waitEditor();
+      if (frameCover.shot) await page.keyboard.press('Escape');
+      reportMenu('right-click Copy and Cover details work inside a cross-origin frame',
+        frameCopied.written === 'image/png,600,400' && frameCover.pressed === 'true' && frameCover.size === '600 × 400 px', { frameCopied, frameCover });
+
+      // Background picture (bg).
+      await page.goto(`${A}/page?c=bg`, { waitUntil: 'networkidle0' }); await page.bringToFront(); await wait(300);
+      await toastInfo('clipboard');
+      await rightClickMenu('copy');
+      const bgCopied = await waitForToast('Copied');
+      await rightClickMenu('cover');
+      const bgCover = await waitEditor();
+      if (bgCover.shot) await page.keyboard.press('Escape');
+      reportMenu('right-click Copy and Cover details work on a background picture',
+        bgCopied.written === 'image/png,600,400' && bgCover.pressed === 'true' && bgCover.size === '600 × 400 px', { bgCopied, bgCover });
+
+      // Videos: unloaded video + Copy, protected video + Cover details.
+      pages.menu_videounloaded = '<video id=t width=300 height=200 preload="none" src="/no-video.mp4" style="background:#222"></video>';
+      await page.goto(`${A}/page?c=menu_videounloaded`, { waitUntil: 'networkidle0' }); await page.bringToFront(); await wait(300);
+      await rightClickMenu('copy');
+      const vidUnloaded = await waitForToast("This video hasn't loaded");
+      reportMenu('right-click Copy on an unloaded video explains why',
+        /hasn't loaded/i.test(vidUnloaded.text || '') && /Nothing was copied/i.test(vidUnloaded.text || ''), vidUnloaded);
+
+      files['sample.webm'] ||= Buffer.from(
+        'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwH/////////FUmpZpkq17GDD0JATYCGQ2hyb21lV0GGQ2hyb21lFlSua7yuuteBAXPFh8D1lfgUwzKDgQFV7oEBhoVWX1ZQOOCdsIFAuoEwU8CBAVWwkFWxgQFVuYECVbqBDVW7gQEfQ7Z1Af/////////ngQCg9KHDgQAAALADAJ0BKkAAMAAABwiFhYiZhIgBJBATrVAfwB/QEDncMOmNnizIAP76eV//29J+gkTb/29L/+wAhiL0n/r4YHWhrKaq7oEBpaXQAgCdASpAADAAAAcIhYWImYSIASQQADRyfmY834rAAP7/uoMAoNKhsYEAUwBRAgAAEAkgAMBiilkG3KOAsdqv5rD+/iJyWAS+ElP//zsYrZ2x//+dU5DJroB1oZmml+6BAaWS0QEAABAJIADAAMLBf6AARGAA+4EAoNKhsYEApgAxAgAAEAkgAMAA0n+gYACn1VVEAP76eV//9vSfoJE2/9vS//7ACGIvSf+vhgB1oZmml+6BAaWS0QEAABAJIADAAMLBf6AARGAA+4FToNGhsIEA9wAxAgAAEAkgAMAA8r+gYAHoTceCIP7+InJYBL4SU///OxitnbH//51TkMmugHWhmaaX7oEBpZLRAQAAEAkgAMAAwsF/oABEYAD7gaag0qGxgQFJADECAAAQCSAAwADSf6BgAKfVVUQA/vp5X//29J+gkTb/29L//sAIYi9J/6+GAHWhmaaX7oEBpZLRAQAAEAkgAMAAwsF/oABEYAD7gfeg0qGwgQGcADECAAAQCSAAwADyv6BgAehNx4Ig/v4iclgEvhJT//87GK2dsf//nVOQya6AdaGZppfugQGlktEBAAAQCSAAwADCwX+gAERgAPuCAUmg06GxgQHvADECAAAQCSAAwADSf6BgAKfVVUQA/vp5X//29J+gkTb/29L//sAIYi9J/6+GAHWhmaaX7oEBpZLRAQAAEAkgAMAAwsF/oABEYAD7ggGcoNKhsIECQgAxAgAAEAkgAMAA8r+gYAHoTceCIP7+InJYBL4SU///OxitnbH//51TkMmugHWhmaaX7oEBpZLRAQAAEAkgowADCwX+gAERgAD7ggHv',
+        'base64'
+      );
+      pages.menu_videoprotected = `<video id=t width=300 height=200 src="${B}/sample.webm" muted autoplay playsinline loop></video>`;
+      await page.goto(`${A}/page?c=menu_videoprotected`, { waitUntil: 'networkidle0' }); await page.bringToFront();
+      await page.waitForFunction(() => t.error || (t.readyState >= 2 && t.videoWidth > 0), { timeout: 5000 }).catch(() => {});
+      await rightClickMenu('cover');
+      const vidProt = await waitForToast("That's a protected video");
+      reportMenu('right-click Cover details on a protected video offers Cover screenshot',
+        /protected video/i.test(vidProt.text || '') && vidProt.labels?.join() === 'Cover screenshot', vidProt);
+
+      // No picture under the pointer.
+      await page.goto(`${A}/page?c=text`, { waitUntil: 'networkidle0' }); await page.bringToFront(); await wait(300);
+      await rightClickMenu('copy', 100, 50);
+      const noPicCopy = await waitForToast('No image there');
+      await rightClickMenu('cover', 100, 50);
+      const noPicCover = await waitForToast('No image there');
+      reportMenu('right-click Copy and Cover details with no picture say No image there',
+        noPicCopy.text?.startsWith('No image there') && noPicCover.text?.startsWith('No image there'), { noPicCopy, noPicCover });
+
+      // Very large picture (12000x8000): Copy refuses cleanly and offers Save.
+      const beforeHuge = fs.readdirSync(dir).length;
+      await page.goto(`${A}/page?c=huge`, { waitUntil: 'networkidle0' }); await page.bringToFront(); await wait(300);
+      await toastInfo('clipboard');
+      await rightClickMenu('copy', 200, 150);
+      const hugeToast = await waitForToast('Too large to copy');
+      reportMenu('right-click Copy on a very large picture says too large and offers Save',
+        hugeToast.text?.includes('Too large to copy') && hugeToast.labels?.includes('Save') && fs.readdirSync(dir).length === beforeHuge, hugeToast);
+
+      // Restricted browser page: sets ! badge, tooltip, and calls openPopup so the user is told why.
+      const restricted = await browser.newPage();
+      await restricted.goto(name === 'edge' ? 'edge://extensions' : 'chrome://extensions');
+      await restricted.bringToFront();
+      const blockedResult = await sw.evaluate(async () => {
+        const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        const realOpen = chrome.action.openPopup;
+        let opened = null;
+        chrome.action.openPopup = async opts => { opened = opts || true; };
+        try {
+          chrome.contextMenus.onClicked.dispatch({ menuItemId: 'copy' }, t);
+          for (let i = 0; i < 30 && !opened; i++) await new Promise(r => setTimeout(r, 50));
+          return {
+            opened,
+            badge: await chrome.action.getBadgeText({ tabId: t.id }),
+            title: await chrome.action.getTitle({ tabId: t.id }),
+            windowId: t.windowId
+          };
+        } finally {
+          chrome.action.openPopup = realOpen;
+          await chrome.action.setBadgeText({ text: '', tabId: t.id }).catch(() => {});
+        }
+      });
+      await restricted.close();
+      const popup = await popupPage();
+      const popupHeight = await popup.evaluate(() => document.documentElement.offsetHeight);
+      await popup.close();
+      reportMenu('right-click on a restricted page sets badge, tooltip, and opens popup to explain why',
+        blockedResult.badge === '!' && /can't work on this page/.test(blockedResult.title) &&
+        blockedResult.opened?.windowId === blockedResult.windowId && popupHeight <= 630,
+        { blockedResult, popupHeight });
+    }
     if (!only || only.includes('coverLeak')) {
       await runCoverLeakTests({ name, page, sw, A, B, dir, files, pages, show, go, toastInfo, waitForToast, report, wait });
     }

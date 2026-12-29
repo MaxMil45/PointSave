@@ -158,6 +158,7 @@ function loadBackground({ fpForUrl, downloadState = () => 'complete', rejected =
       lastError: null,
       getURL: f => `chrome-extension://ext-id/${f}`,
       onInstalled: { addListener: fn => installs.push(fn) },
+      onStartup: { addListener: () => {} },
       onMessage: { addListener: fn => listeners.push(fn) },
       sendMessage: async m => m.to === 'offscreen' && m.op === 'fingerprint' ? fpForUrl(m.url) : null
     },
@@ -540,11 +541,12 @@ test('the repeat check works across folders and keeps no folder name', async () 
   assert.doesNotMatch(JSON.stringify(storage.savedPictures), /Trips/);
 });
 
-test('the right-click menu gains folders only for people who add some', async () => {
+test('the right-click menu has Copy and Cover details, and gains folders only for people who add some', async () => {
   const { ctx, storage, menu, clicks, changes, installs } = loadBackground();
   ctx.onInstalled = async () => {};
   await installs[0]({ reason: 'update' });
-  assert.deepEqual(menu.map(m => m.title), ['Save image as PNG']);
+  assert.deepEqual(menu.map(m => m.id), ['save', 'copy', 'cover']);
+  assert.deepEqual(menu.map(m => m.title), ['Save image as PNG', 'Copy image as PNG', 'Cover details']);
   assert.deepEqual(Object.keys(storage), []);
   const change = async values => {
     Object.assign(storage, values);
@@ -552,14 +554,23 @@ test('the right-click menu gains folders only for people who add some', async ()
   };
   // Two changes at once must not mix two menus.
   change({ saveFolders: ['Trips'] }); change({ saveFolders: ['Trips', 'Rock & Roll', '../up'] }); change({ format: 'jpg' });
-  await new Promise(r => setTimeout(r, 200));
-  assert.deepEqual(menu.map(m => m.title), ['Save image as JPG', 'Save to Saved Images', 'Save to Trips', 'Save to Rock && Roll']);
+  await vm.runInContext('menuQueue', ctx);
+  assert.deepEqual(menu.map(m => m.id), ['save', 'copy', 'cover', 'folders', 'to:Saved Images', 'to:Trips', 'to:Rock & Roll']);
+  assert.deepEqual(menu.filter(m => m.type !== 'separator').map(m => m.title),
+    ['Save image as JPG', 'Copy image as PNG', 'Cover details', 'Save to Saved Images', 'Save to Trips', 'Save to Rock && Roll']);
   const calls = [];
   ctx.saveFromTab = (...args) => calls.push(args);
   const tab = { id: 1 };
-  clicks[0]({ menuItemId: menu[3].id }, tab);
+  clicks[0]({ menuItemId: 'to:Rock & Roll' }, tab);
   clicks[0]({ menuItemId: 'save' }, tab);
-  assert.deepEqual(calls.map(c => c[4]), ['Rock & Roll', undefined]);
+  clicks[0]({ menuItemId: 'copy' }, tab);
+  clicks[0]({ menuItemId: 'cover' }, tab);
+  assert.deepEqual(calls.map(c => c.slice(1)), [
+    [true, false, false, 'Rock & Roll'],
+    [true, false, false, undefined],
+    [true, true, false, undefined],
+    [true, false, true, undefined]
+  ]);
 });
 
 test('a pick at saving time is remembered, except from a private window', async () => {

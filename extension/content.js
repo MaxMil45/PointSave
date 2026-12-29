@@ -245,21 +245,153 @@
     return { cx: r.x + r.width / 2, cy: r.y + r.height / 2, box: { x: n('Left') - w / 2, y: n('Top') - h / 2, w: w - n('Left') - n('Right'), h: h - n('Top') - n('Bottom'), k: 1 } };
   }
 
+  const COLOR = /(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^)]*\)/i;
+  // Effective opacity of `e` relative to `target` (stops at any shared ancestor).
+  function relOpacity(e, target) {
+    let op = 1;
+    for (let p = e; p instanceof Element && (!target || !inside(target, p)); p = outer(p)) {
+      const v = parseFloat(getComputedStyle(p).opacity);
+      if (!Number.isNaN(v)) op *= v;
+    }
+    return op;
+  }
+  function fixedOutside(e, target) {
+    for (let p = e; p instanceof Element && !inside(target, p); p = outer(p))
+      if (getComputedStyle(p).position === 'fixed') return true;
+    return false;
+  }
+  function linearAngle(head, w, h) {
+    const clean = head.replace(/\bin\s+\S+(?:\s+(?:shorter|longer|increasing|decreasing)\s+hue)?/i, '').trim();
+    if (!clean) return null;
+    const ang = /^(-?[\d.]+)(deg|rad|grad|turn)$/i.exec(clean);
+    if (ang) {
+      const k = { deg: Math.PI / 180, rad: 1, grad: Math.PI / 200, turn: Math.PI * 2 }[ang[2].toLowerCase()];
+      const rad = parseFloat(ang[1]) * k;
+      return [Math.sin(rad), -Math.cos(rad)];
+    }
+    if (/^to\s+/i.test(clean)) {
+      const sx = /\bright\b/i.test(clean) ? 1 : /\bleft\b/i.test(clean) ? -1 : 0;
+      const sy = /\bbottom\b/i.test(clean) ? 1 : /\btop\b/i.test(clean) ? -1 : 0;
+      if (!sx && !sy) return null;
+      const dx = sx && sy ? sx * h : sx, dy = sx && sy ? sy * w : sy, len = Math.hypot(dx, dy) || 1;
+      return [dx / len, dy / len];
+    }
+    return null;
+  }
+  function stopPos(text, len) {
+    const m = /^(-?[\d.]+)(%|px)$/.exec(text);
+    return m ? parseFloat(m[1]) * (m[2] === '%' ? len / 100 : 1) : null;
+  }
+  // Alpha of a single CSS backgroundImage layer at (x, y). Real images or unknown syntax return 1 (opaque).
+  // With `minOnly`, returns the lowest alpha anywhere in the layer (to tell if a gradient is opaque everywhere).
+  function layerAlpha(layer, rect, x, y, bgSize, minOnly = false) {
+    if (!layer || layer === 'none') return 0;
+    const m = /^(repeating-)?(linear|radial|conic)-gradient\((.*)\)$/i.exec(layer);
+    if (!m) return 1;
+    const repeating = !!m[1], kind = m[2].toLowerCase(), args = splitList(m[3]);
+    let start = 0, dir = [0, 1];
+    if (kind === 'linear' && args.length > 1 && !COLOR.test(args[0])) {
+      const parsed = linearAngle(args[0], rect.width, rect.height);
+      if (parsed) { dir = parsed; start = 1; }
+      else if (/^in\s+/i.test(args[0])) start = 1;
+      else return 1;
+    } else if (kind !== 'linear' && args.length > 1 && !COLOR.test(args[0])) {
+      start = 1;
+    }
+    const stops = [], len = Math.abs(rect.width * dir[0]) + Math.abs(rect.height * dir[1]);
+    let canInterpolate = kind === 'linear' && !minOnly && len > 0 && /^(auto|100%(\s+100%)?|cover|contain)$/i.test(bgSize.trim());
+    for (const raw of args.slice(start)) {
+      const cm = COLOR.exec(raw);
+      if (!cm) continue; // colour hint
+      const a = alpha(cm[0]);
+      const rest = raw.slice(cm.index + cm[0].length).trim().split(/\s+/).filter(Boolean);
+      if (!rest.length) { stops.push({ a, p: null }); continue; }
+      for (const tok of rest) {
+        const p = stopPos(tok, len);
+        if (p === null) canInterpolate = false;
+        stops.push({ a, p });
+      }
+    }
+    if (!stops.length) return 1;
+    if (minOnly) return Math.min(...stops.map(s => s.a));
+    if (!canInterpolate) return Math.max(...stops.map(s => s.a));
+    if (stops[0].p === null) stops[0].p = 0;
+    if (stops[stops.length - 1].p === null) stops[stops.length - 1].p = len;
+    let prev = stops[0].p;
+    for (let i = 1; i < stops.length; i++) {
+      if (stops[i].p !== null) {
+        if (stops[i].p < prev) stops[i].p = prev;
+        prev = stops[i].p;
+      } else {
+        let j = i + 1;
+        while (j < stops.length && stops[j].p === null) j++;
+        const end = Math.max(prev, stops[j].p);
+        for (let k = i; k < j; k++) stops[k].p = prev + (end - prev) * (k - i + 1) / (j - i + 1);
+        stops[j].p = end;
+        prev = end;
+        i = j;
+      }
+    }
+    let pos = (x - (rect.left + rect.width / 2)) * dir[0] + (y - (rect.top + rect.height / 2)) * dir[1] + len / 2;
+    if (repeating) {
+      const first = stops[0].p, span = stops[stops.length - 1].p - first;
+      if (span <= 0) return Math.max(...stops.map(s => s.a));
+      pos = first + (((pos - first) % span) + span) % span;
+    }
+    if (pos <= stops[0].p) return stops[0].a;
+    for (let i = 1; i < stops.length; i++) {
+      if (pos <= stops[i].p) {
+        const d = stops[i].p - stops[i - 1].p;
+        return d > 0 ? stops[i - 1].a + (stops[i].a - stops[i - 1].a) * (pos - stops[i - 1].p) / d : stops[i].a;
+      }
+    }
+    return stops[stops.length - 1].a;
+  }
+  function bgAlpha(e, s, x, y, minOnly = false) {
+    let keep = 1 - alpha(s.backgroundColor);
+    if (s.backgroundImage !== 'none' && keep > 0) {
+      const rect = e.getBoundingClientRect(), sizes = splitList(s.backgroundSize);
+      for (const [i, layer] of splitList(s.backgroundImage).entries())
+        keep *= 1 - layerAlpha(layer, rect, x, y, sizes[i % sizes.length] || 'auto', minOnly);
+    }
+    return 1 - keep;
+  }
+
   // Which parts of the picture nothing solid is lying over, as a grid. Lets a picture mostly hidden
-  // by a header or a panel be checked on the parts that do show.
+  // by a header, headline or panel be checked on the parts that do show, while letting light see-through
+  // scrims pass as long as the combined shading stays under 55%.
   const GRID = 16;
   function uncovered(el, clip) {
     const out = [];
     for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
-      const stack = stackAt(document, clip.x + clip.w * (i + 0.5) / GRID, clip.y + clip.h * (j + 0.5) / GRID), at = stack.indexOf(el);
+      const x = clip.x + clip.w * (i + 0.5) / GRID, y = clip.y + clip.h * (j + 0.5) / GRID;
+      const stack = stackAt(document, x, y), at = stack.indexOf(el);
       if (at < 0) { out.push(0); continue; }
-      out.push(stack.slice(0, at).every(e => {
-        if (inside(e, el)) return true;
-        if (/^(img|video|canvas|iframe|svg|object|embed)$/i.test(e.tagName)) return false;
-        if ([...e.childNodes].some(c => c.nodeType === 3 && c.data.trim())) return false; // words
+      let keep = 1;
+      for (const e of stack.slice(0, at)) {
+        if (inside(e, el)) continue;
+        if (/^(img|video|canvas|iframe|svg|object|embed)$/i.test(e.tagName)) { keep = 0; break; }
+        if ([...e.childNodes].some(c => c.nodeType === 3 && c.data.trim())) { keep = 0; break; } // words
+        if (inside(el, e)) {
+          // An ancestor's own background sits behind its children; only its pseudo-elements can cover them.
+          for (const pseudo of ['::before', '::after']) {
+            const ps = getComputedStyle(e, pseudo);
+            if (ps.content === 'none') continue;
+            if (ps.backdropFilter && ps.backdropFilter !== 'none') { keep = 0; break; }
+            const po = parseFloat(ps.opacity);
+            keep *= 1 - bgAlpha(e, ps, x, y) * (Number.isNaN(po) ? 1 : po);
+          }
+          if (keep <= 0.45) break;
+          continue;
+        }
         const s = getComputedStyle(e);
-        return alpha(s.backgroundColor) < 0.05 && s.backgroundImage === 'none';
-      }) ? 1 : 0);
+        if (s.backdropFilter && s.backdropFilter !== 'none') { keep = 0; break; }
+        const op = bgAlpha(e, s, x, y) * relOpacity(e, el);
+        if (op >= 0.05 && fixedOutside(e, el)) { keep = 0; break; }
+        keep *= 1 - op;
+        if (keep <= 0.45) break;
+      }
+      out.push(keep > 0.45 ? 1 : 0);
     }
     const n = out.reduce((a, b) => a + b);
     return n > GRID * GRID * 0.04 && n < GRID * GRID ? out : null;
@@ -393,11 +525,16 @@
     const covers = [], found = { solid: [], behind: [], small: [], covered: [] };
     for (const el of stackAt(document, p.x, p.y, all)) {
       if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-      const covered = covers.some(c => !inside(el, c));
+      let keep = 1;
+      for (const c of covers) if (!inside(el, c.el)) {
+        keep *= c.solid ? 0 : 1 - c.bg * relOpacity(c.el, el);
+        if (keep < 0.1) break;
+      }
+      const covered = keep < 0.1;
       if (el instanceof HTMLIFrameElement) {
         const b = boxOf(el, true);
         (covered ? found.covered : found.solid).push({ el, guess: covered, frame: { x: (p.x - b.x) / b.k, y: (p.y - b.y) / b.k } });
-        if (!covered) covers.push(el);
+        if (!covered) covers.push({ el, solid: true });
         continue;
       }
       // Below a short page only <html> is under the pointer, but the body's background is still what shows.
@@ -410,7 +547,11 @@
       found.solid.push(...big.filter(h => !h.own));
       found.behind.push(...big.filter(h => h.own)); // a picture inside this box is drawn over its background
       found.small.push(...hits.filter(h => !isBig(h)));
-      if (big.length || (!hits.length && alpha(getComputedStyle(el).backgroundColor) > 0.9)) covers.push(el);
+      if (big.length) covers.push({ el, solid: true });
+      else if (!hits.length) {
+        const bg = bgAlpha(el, getComputedStyle(el), p.x, p.y, true);
+        if (bg > 0.05) covers.push({ el, bg });
+      }
     }
     return found;
   }

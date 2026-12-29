@@ -37,7 +37,7 @@ Point at a picture, press Alt+S or right-click, and save it as a PNG. No account
 One text serves both. It names no other browser, because Edge does not allow that ([Edge policy 1.1.2](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies), checked 23 December 2026). It says what happens to data, because Chrome asks for that before install ([Chrome policy: disclosure requirements](https://developer.chrome.com/docs/webstore/program-policies/policies), checked 23 December 2026).
 
 ```text
-PointSave saves the picture you point at. Put the mouse on it and press Alt+S, or right-click and choose "Save image as PNG". The file goes straight to Downloads > Saved Images, with no Save As box from PointSave.
+PointSave saves the picture you point at. Put the mouse on it and press Alt+S, or right-click and open "PointSave" to save, copy or cover details. The file goes straight to Downloads > Saved Images, with no Save As box from PointSave.
 
 WHY USE IT
 Saving from a website can get you a WebP file, a tiny thumbnail, a web page, or an ad opening in a new tab. PointSave aims to get you the real thing.
@@ -55,7 +55,7 @@ WHAT IT DOES
 • Shows recent saves in the popup with a Show in folder button.
 • Never clicks on the page.
 
-The right-click item follows your file type. Copy always gives you a PNG.
+The right-click save item follows your file type. Copy always gives you a PNG.
 
 GOOD TO KNOW
 • You need a mouse or trackpad, and a keyboard for shortcuts. You can change the keys.

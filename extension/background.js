@@ -1,33 +1,44 @@
 importScripts('larger.js', 'consent.js', 'fingerprint.js', 'names.js');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+const MENU_CONTEXTS = ['page', 'frame', 'link', 'image', 'video', 'audio', 'selection', 'editable'];
 function menuTitle(format) {
   if (format === 'original') return 'Save original image';
   return 'Save image as ' + (format === 'jpg' ? 'JPG' : format === 'webp' ? 'WebP' : 'PNG');
 }
-// One menu at a time, so two quick changes can't mix. With no folders of their own, people see just the first item.
+// One menu at a time, so two quick changes can't mix.
 let menuQueue = Promise.resolve();
 const buildMenu = () => menuQueue = menuQueue.catch(() => {}).then(async () => {
   await chrome.contextMenus.removeAll();
   const stored = await chrome.storage.local.get(['format', 'saveFolders']), { own } = readFolders(stored);
-  const add = (id, title) => new Promise(done => chrome.contextMenus.create({ id, title,
-    contexts: ['page', 'frame', 'link', 'image', 'video', 'audio', 'selection', 'editable'] }, () => { void chrome.runtime.lastError; done(); }));
-  await add('save', menuTitle(stored.format));
+  const add = item => new Promise(done => chrome.contextMenus.create({ ...item, contexts: MENU_CONTEXTS }, () => { void chrome.runtime.lastError; done(); }));
+  await add({ id: 'save', title: menuTitle(stored.format) });
+  await add({ id: 'copy', title: 'Copy image as PNG' });
+  await add({ id: 'cover', title: 'Cover details' });
   // A single & marks an access key in a menu.
-  if (own.length) for (const name of [DEFAULT_FOLDER, ...own]) await add(`to:${name}`, `Save to ${name.replaceAll('&', '&&')}`);
+  if (own.length) {
+    await add({ id: 'folders', type: 'separator' });
+    for (const name of [DEFAULT_FOLDER, ...own]) await add({ id: `to:${name}`, title: `Save to ${name.replaceAll('&', '&&')}` });
+  }
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && (changes.format || changes.saveFolders)) buildMenu();
+  if (area === 'local' && (changes.format || changes.saveFolders || changes.agreed)) buildMenu();
 });
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   await buildMenu().catch(() => {});
   await onInstalled(reason);
 });
+chrome.runtime.onStartup?.addListener(() => {
+  buildMenu().catch(() => {});
+});
 chrome.commands.onCommand.addListener((name, tab) => {
   if (tab && ['save-image', 'copy-image', 'cover-image'].includes(name)) saveFromTab(tab, false, name === 'copy-image', name === 'cover-image');
 });
 chrome.contextMenus.onClicked.addListener(({ menuItemId }, tab) => {
-  if (tab) saveFromTab(tab, true, false, false, /^to:(.+)/.exec(menuItemId)?.[1]);
+  if (!tab) return;
+  const pick = /^to:(.+)/.exec(menuItemId)?.[1];
+  if (menuItemId === 'save' || menuItemId === 'copy' || menuItemId === 'cover' || pick)
+    saveFromTab(tab, true, menuItemId === 'copy', menuItemId === 'cover', pick);
 });
 // Only the top frame can use the actions on its current message. Never accept a file or URL from a tab.
 const offers = new Map();
@@ -144,8 +155,8 @@ function toast(tabId, data, documentId) {
   // Don't send an automatic clipboard write into a different page after navigation.
   if (documentId) return chrome.scripting.executeScript({
     target: { tabId, documentIds: [documentId] }, args: [data], func: data => globalThis.__imageSaver?.toast(data)
-  }).catch(() => {});
-  return call(tabId, 0, 'toast', data).catch(() => {});
+  }).then(() => true, () => false);
+  return call(tabId, 0, 'toast', data).then(() => true, () => false);
 }
 
 let starting;
@@ -205,9 +216,15 @@ async function saveFromTab(tab, useMenu = false, copying = false, covering = fal
     return await run(tab, useMenu, copying, covering, pick);
   } catch (e) {
     console.warn('PointSave:', e);
-    chrome.action.setBadgeText({ text: '!', tabId: tab.id }).catch(() => {});
-    chrome.action.setTitle({ title: "PointSave can't work on this page", tabId: tab.id }).catch(() => {});
-    await toast(tab.id, { tone: 'bad', title: copying ? "Couldn't copy that image" : "Couldn't save that image", detail: 'Something went wrong on this page. Nothing was saved.' });
+    await chrome.action.setBadgeText({ text: '!', tabId: tab.id }).catch(() => {});
+    await chrome.action.setTitle({ title: "PointSave can't work on this page", tabId: tab.id }).catch(() => {});
+    const shown = await toast(tab.id, {
+      tone: 'bad',
+      title: covering ? "Couldn't cover that image" : copying ? "Couldn't copy that image" : "Couldn't save that image",
+      detail: `Something went wrong on this page. ${copying ? 'Nothing was copied.' : 'Nothing was saved.'}`
+    });
+    // On pages where the browser blocks extensions, a toast cannot appear; open the popup so it says why.
+    if (!shown) await chrome.action.openPopup?.({ windowId: tab.windowId }).catch(() => {});
     return { status: 'error', error: String(e) };
   } finally { busy.delete(tab.id); }
 }
@@ -278,7 +295,7 @@ async function run(tab, useMenu, copying, covering, pick) {
   const seen = frames.filter(f => f.result.p), newest = Math.max(...seen.map(f => f.result.p.t));
   const at = seen.filter(f => newest - f.result.p.t < 100).sort(({ result: { p: a } }, { result: { p: b } }) => !!a.out - !!b.out || b.t - a.t || b.fine - a.fine)[0];
   if (!at) {
-    await toast(tabId, { tone: 'warn', title: 'Move the mouse over the image first', detail: 'Then press the shortcut again.' });
+    await toast(tabId, { tone: 'warn', title: 'Move the mouse over the image first', detail: useMenu ? 'Then right-click the picture and try again.' : 'Then press the shortcut again.' });
     return { status: 'no-pointer' };
   }
   // Where each frame sits in the snapshot. The mouse may never have touched the main page, so ask the frames.
