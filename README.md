@@ -18,7 +18,7 @@ Saving a picture yourself often gets you a WebP, a tiny thumbnail or an ad openi
 | **Alt+C** | Copy it as a PNG without saving a file |
 | **Alt+Shift+S** | Cover names, faces or account numbers first, then save or copy |
 
-You can also right-click and choose **Save image as PNG**. The message that appears has **Copy**, and **Undo** to delete the save.
+You can also right-click and choose **Save image as PNG**. The message that appears has **Copy**, and **Undo** to delete the save. If a shortcut is already used by your browser (such as **Alt+C** in Edge) or another extension, set one under **Change shortcuts** in the PointSave popup.
 
 ## Install
 

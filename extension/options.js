@@ -76,9 +76,10 @@
     box.setAttribute('aria-invalid', String(!!problem));
     box.focus();
     if (problem) { status.textContent = problem; return; }
-    await chrome.storage.local.set({ saveFolders: [...own, name] });
+    await chrome.storage.local.set({ saveFolders: [...own, name], saveFolder: name });
     box.value = '';
-    status.textContent = name === typed ? `${name} added.` : `Added as ${name}, so that it works as a folder name.`;
+    status.textContent = name === typed ? `${name} added. Pictures will now save there.`
+      : `Added as ${name}, so that it works as a folder name. Pictures will now save there.`;
   };
   chrome.storage.onChanged.addListener(changes => { if (changes.saveFolders || changes.saveFolder) show(); });
   await show();

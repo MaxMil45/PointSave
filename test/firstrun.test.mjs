@@ -182,6 +182,21 @@ export async function firstrun(name, exe) {
     ok('agreeing registers the content script with the old settings', scripts.length === 1 && s.allFrames && s.matchOriginAsFallback && s.runAt === 'document_start' && s.matches.join() === '<all_urls>' && s.js.join() === 'content.js', scripts);
     const [key, real] = [await page2.$eval('#key', e => e.textContent), await sw.evaluate(async () => (await chrome.commands.getAll()).find(c => c.name === 'save-image').shortcut)];
     ok('the welcome page then shows the real shortcut, or says there is none', real ? key === real : await page2.$eval('#nokey', e => e.checkVisibility()), { key, real });
+    const moreKeys = await sw.evaluate(async () => {
+      const commands = await chrome.commands.getAll();
+      return Object.fromEntries(['save-image', 'copy-image', 'cover-image'].map(n => [n, commands.find(c => c.name === n)?.shortcut || '']));
+    });
+    const welcomeKeys = await page2.evaluate(() => ({
+      coverShown: document.getElementById('coverTip').checkVisibility(),
+      coverKey: document.getElementById('coverKey').textContent,
+      missingShown: document.getElementById('missingKeys').checkVisibility(),
+      missingText: document.getElementById('missingKeysText').textContent
+    }));
+    const expectMissing = !!moreKeys['save-image'] && (!moreKeys['copy-image'] || !moreKeys['cover-image']);
+    ok('the welcome page shows Cover details and flags any unassigned shortcut',
+      (moreKeys['cover-image'] ? welcomeKeys.coverShown && welcomeKeys.coverKey === moreKeys['cover-image'] : !welcomeKeys.coverShown) &&
+      welcomeKeys.missingShown === expectMissing && (!expectMissing || /No shortcut is set/.test(welcomeKeys.missingText)),
+      { moreKeys, welcomeKeys });
     const replies = await page2.evaluate(() => Promise.all([1, 2, 3].map(() => chrome.runtime.sendMessage({ to: 'background', op: 'turn-on' }))));
     ok('turning on again, several times at once, is harmless', replies.every(r => r === true) && (await registered()).length === 1, replies);
     await page2.close();

@@ -51,6 +51,11 @@ button{padding:8px 14px;font:inherit;cursor:pointer}#agree{margin:22px 0 10px;fo
   </div>
   <p>Pictures go to <b>Saved Images</b> in your downloads folder. Add other folders there with <b>Folders…</b> in the popup. The default is PNG. Choose Original file, JPG or WebP in the popup. JPG turns transparent areas white. Animations keep their format.</p>
   <p id="copyTip">Press <kbd id="copyKey"></kbd> to copy a PNG without saving a file. If prompted, press <b>Copy</b>. Choose <b>Save</b> afterwards to keep a file too.</p>
+  <p id="coverTip">Press <kbd id="coverKey"></kbd> to cover private details before saving or copying.</p>
+  <div id="missingKeys" hidden>
+    <p id="missingKeysText"></p>
+    <p><button id="missingKeysBtn">Choose a shortcut</button></p>
+  </div>
   <p>Choose <b>Copy</b> on the Saved message to paste the picture elsewhere. Click the PointSave icon to see recent saves, change the file type or shortcuts, or to turn it off.</p>
 </section>
 <p id="problem" role="alert"></p>

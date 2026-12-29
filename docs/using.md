@@ -4,7 +4,7 @@
 
 Put the mouse on it and press **Alt+S**, or right-click and choose **Save image as PNG**. It goes straight to `Downloads\Saved Images`. Press **Copy** on the message to paste a PNG into a chat or document, or **Undo** to delete the save. **Copy still** takes one frame of an animation.
 
-Press **Alt+C** to copy a PNG without saving a file. If the browser needs a click, press **Copy** on the message. Choose **Save** afterwards to keep a file too. The same checks, warnings and picture chooser apply.
+Press **Alt+C** to copy a PNG without saving a file. If the browser needs a click, press **Copy** on the message. Choose **Save** afterwards to keep a file too. The same checks, warnings and picture chooser apply. If your browser (such as Edge) or another extension already uses **Alt+C**, set another shortcut under **Change shortcuts** in the PointSave popup.
 
 Press **Alt+Shift+S** to cover names, faces or account numbers before a picture is saved. Alt+S stays as quick as ever.
 
@@ -20,7 +20,7 @@ Blurry copies get a warning. When the file is unavailable, choose **Save screens
 
 Click the PointSave icon for **Recent saves**. Choose **Show in folder** to find a file. You can also change either shortcut, change the file type, manage repeat alerts or turn PointSave off.
 
-Pictures go to `Downloads\Saved Images`. To use other folders, press **Folders…** in the popup and add up to eight names. Browsers only let extensions save inside Downloads, so each one is a folder in there. Then choose one under **Save to** in the popup, or right-click a picture and choose **PointSave > Save to** that folder. The folder you use last stays chosen, for the shortcuts too. If a folder can't be used, the picture goes to Saved Images and the message says so. A folder picked in a private window isn't remembered.
+Pictures go to `Downloads\Saved Images`. To use other folders, press **Folders…** in the popup and add up to eight names. Browsers only let extensions save inside Downloads, so each one is a folder in there. Adding a folder selects it right away; you can also switch any time under **Save to** in the popup, or right-click a picture and choose **PointSave > Save to** that folder. The folder you use last stays chosen, for the shortcuts too. If a folder can't be used, the picture goes to Saved Images and the message says so. A folder picked in a private window isn't remembered.
 
 Turn on **A folder per website** to save in a folder named after the top page’s hostname, such as `Saved Images\example.com\`, inside whichever folder you chose. This leaves the site name in the file path and the browser’s download record. It’s off by default. Pages without a hostname and incognito saves never get a website folder.
 
