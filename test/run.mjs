@@ -1,10 +1,14 @@
 // Loads the real extension in a throwaway browser profile and saves images from a local test site.
 // Usage: node run.mjs [chrome|edge|all] [case,case]
+// With no case names, each browser's cases are dealt out to 4 copies of this script that run side by side.
+// Set SHARDS to use more or fewer, or SHARD=0/4 to run just the first part.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import puppeteer from 'puppeteer-core';
 import * as more from './cases.mjs';
 import { agree, firstrun } from './firstrun.test.mjs';
@@ -12,6 +16,7 @@ import { runCoverLeakTests } from './cover-leak.mjs';
 
 const BROWSERS = { chrome: 'C:/Program Files/Google/Chrome/Application/chrome.exe', edge: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' };
 const ext = path.resolve(import.meta.dirname, '../extension');
+const [shard, shards] = (process.env.SHARD || '0/1').split('/').map(Number);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 function gif(w, h) { // tiny uncompressed two-frame GIF
@@ -235,8 +240,11 @@ async function suite(name, exe) {
     };
 
     const only = process.argv[3]?.split(',');
-    for (const c of Object.keys(want)) if (!only || only.includes(c)) await check(c, c);
-    if (!only || only.includes('svgalone')) {
+    // Every case asks this once, in the same order in every part, so each one belongs to exactly one part.
+    let dealt = 0;
+    const mine = c => only ? only.includes(c) : dealt++ % shards === shard;
+    for (const c of Object.keys(want)) if (mine(c)) await check(c, c);
+    if (mine('svgalone')) {
       // An SVG opened on its own, saved twice: our own message must not get in the way.
       await page.goto(`${A}/v.svg`, { waitUntil: 'networkidle0' });
       await page.bringToFront(); await wait(300);
@@ -250,7 +258,7 @@ async function suite(name, exe) {
       console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} an SVG opened on its own saves twice, as the original file (${one.status}, ${two.status}, same bytes: ${same})`);
     }
     const zoomCases = ['webp', 'ad', 'adnested', 'fit', 'bg', 'shaded', 'overlay', 'flipped', 'nonuniform_scale', 'slotted_flip']
-      .filter(c => !only || only.includes(c));
+      .filter(mine);
     for (const c of zoomCases) await check(`${c} at 150% zoom`, c, 1.5);
     if (zoomCases.length) {
       // Reset the 150% site zoom before tests that use screen pixels and pointer coordinates.
@@ -259,7 +267,7 @@ async function suite(name, exe) {
         await chrome.tabs.setZoom(tab.id, 1);
       });
     }
-    if (!only) {
+    if (mine('twice')) {
       // Pressing twice quickly must save once.
       await page.goto(`${A}/page?c=png`, { waitUntil: 'networkidle0' });
       await page.mouse.move(5, 5); await page.mouse.move(120, 120, { steps: 3 }); await wait(700);
@@ -338,7 +346,7 @@ async function suite(name, exe) {
       }
       return info;
     };
-    if (!only || only.includes('formats')) {
+    if (mine('formats')) {
       const format = format => sw.evaluate(format => chrome.storage.local.set({ format }), format);
       await format('original');
       const popup = await popupPage();
@@ -386,7 +394,7 @@ async function suite(name, exe) {
         limit.bytes.equals(files['wide-limit.png']) && msg.text?.includes('Too large for WebP'), [limit.status, msg]);
       await format('png');
     }
-    if (!only || only.includes('cropShot')) {
+    if (mine('cropShot')) {
       const count = () => fs.readdirSync(dir).length, before = count();
       const last = () => sw.evaluate(async () => (await chrome.downloads.search({ state: 'complete', orderBy: ['-endTime'], limit: 1 }))[0]?.filename);
       const size = async () => {
@@ -443,7 +451,7 @@ async function suite(name, exe) {
       const done = await waitForToast('Screenshot saved');
       report('Save screenshot still takes one click', count() === before + 2 && (await size()).join() === '300,200', done);
     }
-    if (!only || only.includes('cover')) {
+    if (mine('cover')) {
       const count = () => fs.readdirSync(dir).length;
       const records = () => sw.evaluate(async () => (await chrome.downloads.search({})).length);
       const last = () => sw.evaluate(async () => (await chrome.downloads.search({ state: 'complete', orderBy: ['-endTime'], limit: 1 }))[0]?.filename);
@@ -637,7 +645,7 @@ async function suite(name, exe) {
       const bad = await sw.evaluate(() => [[{ x: 0.5, y: 0, w: 1, h: 1 }], [{ x: 999, y: 0, w: 1, h: 1 }], 'box', [null]].map(boxes => coverRects({ w: 300, h: 200 }, boxes)));
       report('a box that makes no sense stops the save', bad.every(b => b === null), bad);
     }
-    if (!only || only.includes('coverPicture')) {
+    if (mine('coverPicture')) {
       const count = () => fs.readdirSync(dir).length;
       const editor = () => toastInfo('editor');
       const open = async c => {
@@ -794,7 +802,7 @@ async function suite(name, exe) {
         report('a failure saves nothing and says so', told.text?.includes('Nothing was saved') && count() === n, told);
       } else report('a PNG opens to be covered', false, e);
     }
-    if (!only || only.includes('copyCommand')) {
+    if (mine('copyCommand')) {
       const records = () => sw.evaluate(async () => (await chrome.downloads.search({})).length);
       const count = await records(), n = fs.readdirSync(dir).length;
       const popup = await popupPage();
@@ -894,7 +902,7 @@ async function suite(name, exe) {
       const result = await waitForToast('Copied');
       report('one click retries a blocked shortcut write', retry.text?.startsWith('Press Copy') && result.written === 'image/png,600,400' && count + 1 === await records(), { retry, result });
     }
-    if (!only || only.includes('copy')) {
+    if (mine('copy')) {
       await show(page, `${A}/page?c=gif`);
       const saved = await go(), before = await toastInfo('clipboard', 1);
       report('Copy still ignores a synthetic click', saved.status === 'ok' && before.labels[1] === 'Copy still' && !before.written, before);
@@ -914,7 +922,7 @@ async function suite(name, exe) {
       const result = await toastInfo();
       report('a blocked clipboard gives a reason without writing', !result.written && result.text?.includes('blocks clipboard'), result);
     }
-    if (!only || only.includes('recent')) {
+    if (mine('recent')) {
       pages.long = at('/a.png', 'alt="A very long picture name that must not push the button out of the popup"');
       await show(page, `${A}/page?c=long`);
       const saved = await go();
@@ -936,7 +944,7 @@ async function suite(name, exe) {
       report('Recent saves leaves out a deleted file', !names.includes('A very long picture'), names);
       await again.close();
     }
-    if (!only || only.includes('folders')) {
+    if (mine('folders')) {
       const popup = await popupPage();
       report('site folders start off', !await popup.$eval('#folders', el => el.checked));
       await popup.click('#folders');
@@ -946,7 +954,7 @@ async function suite(name, exe) {
       report('an embedded picture saves under the top site, without the port', saved.status === 'ok' && path.dirname(saved.path) === path.join(dir, 'localhost'), saved.path);
       await sw.evaluate(() => chrome.storage.local.set({ folders: false }));
     }
-    if (!only || only.includes('saveFolder')) {
+    if (mine('saveFolder')) {
       const stored = () => sw.evaluate(() => chrome.storage.local.get(['saveFolder', 'saveFolders']));
       const inDl = r => r.path ? path.relative(dl, r.path) : `${r.status} ${r.error}`;
       const shot = async (of, name) => { if (process.env.POINTSAVE_SHOTS) await of.screenshot({ path: path.join(process.env.POINTSAVE_SHOTS, name) }); };
@@ -1040,7 +1048,7 @@ async function suite(name, exe) {
       await options.close();
       await sw.evaluate(() => chrome.storage.local.remove(['saveFolder', 'saveFolders']));
     }
-    if (!only || only.includes('names')) {
+    if (mine('names')) {
       const set = values => sw.evaluate(values => chrome.storage.local.set(values), values);
       const popup = await popupPage();
       if (process.env.POINTSAVE_SHOTS) await (await popup.$('body')).screenshot({ path: path.join(process.env.POINTSAVE_SHOTS, 'popup.png') });
@@ -1103,7 +1111,7 @@ async function suite(name, exe) {
         noAltSaved.status === 'ok' && noAltMem.length === 1 && noAltMem[0].name === '', { saved: noAltSaved.path, mem: noAltMem });
       await set({ naming: false, nameCounter: 0 });
     }
-    if (!only || only.includes('choices')) {
+    if (mine('choices')) {
       // Four distinct files, plus the first one at half size. The page shows only a black silhouette.
       pages.choices = at('/a.png', 'style="filter:brightness(0)" data-zoom-image="/small.png" data-zoom="/b.png" data-full="/square.png" data-large="/hero.png"');
       await show(page, `${A}/page?c=choices`);
@@ -1171,7 +1179,7 @@ async function suite(name, exe) {
         sharpUnsure.status === 'unsure' && sharpPrompt.text?.includes('600 × 400') && count() === beforeSharp + 1 &&
         !!sharpSaved && sha(fs.readFileSync(sharpSaved)) === sha(files['a.png']), { sharpUnsure, sharpPrompt, sharpSaved });
     }
-    if (!only || only.includes('twotabs')) {
+    if (mine('twotabs')) {
       // Two tabs on different sites, saving pictures from the same third site at once.
       pages.ownedA = at(`${B}/owned.png?for=${A}/`); pages.ownedB = at(`${B}/owned.png?for=${B}/`);
       const other = await browser.newPage();
@@ -1184,7 +1192,7 @@ async function suite(name, exe) {
       await other.close();
       report('two tabs saving from one site at once each name their own page', got.length === 2 && got.every(([s, w]) => ['ok', 'unsure'].includes(s) && w?.[0] === 600), got);
     }
-    if (!only || only.includes('switchtab')) {
+    if (mine('switchtab')) {
       // The user looks at another tab while the picture is being checked again.
       const other = await browser.newPage();
       // A normal web page: extensions can't take a snapshot of a blank tab anyway.
@@ -1197,7 +1205,7 @@ async function suite(name, exe) {
       await other.close();
       report('switching tabs during a save never offers a screenshot of the other tab', r.status === 'unsure' && !green, { status: r.status, green });
     }
-    if (!only || only.includes('stuck')) {
+    if (mine('stuck')) {
       hits.length = 0; await show(page, `${A}/page?c=stuck`);
       const t0 = Date.now(), r = await Promise.race([go(), wait(45000).then(() => ({ status: 'still busy' }))]);
       report(`a site that stops answering is given up on (${Math.round((Date.now() - t0) / 1000)} s)`, r.status === 'none', r);
@@ -1206,7 +1214,7 @@ async function suite(name, exe) {
       await check('message picture', 'webp'); await wait(300);
       await page.screenshot({ path: process.env.SHOT });
     }
-    if (!only || only.includes('undo')) {
+    if (mine('undo')) {
       const report = (label, pass, info) => { if (!pass) bad++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} undo: ${label}${pass ? '' : `  ${JSON.stringify(info)}`}`); };
       const point = async () => { await page.mouse.move(5, 5); await page.mouse.move(170, 120, { steps: 4 }); await wait(400); };
       // Our message is in a closed shadow root, which only our own scripts can open.
@@ -1248,7 +1256,7 @@ async function suite(name, exe) {
       await point(); await page.mouse.move(180, 130); await go(); await wait(4600);
       report('the message still goes after four seconds', !await message());
     }
-    if (!only || only.includes('notices')) {
+    if (mine('notices')) {
       const report = (label, pass, info) => { if (!pass) bad++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} notices: ${label}${pass ? '' : `  ${JSON.stringify(info)}`}`); };
       const point = async () => { await page.mouse.move(5, 5); await page.mouse.move(170, 120, { steps: 4 }); await wait(400); };
       const message = () => sw.evaluate(async () => {
@@ -1321,7 +1329,7 @@ async function suite(name, exe) {
       report('removes the notice before its offer expires even while hovered', !await message(), await message());
       await page.mouse.move(5, 5);
     }
-    if (!only || only.includes('webgl')) {
+    if (mine('webgl')) {
       const report = (label, pass, info) => { if (!pass) bad++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} webgl: ${label}${pass ? '' : `  ${JSON.stringify(info)}`}`); };
       pages.webglblank = '<canvas id=t width=300 height=200></canvas><script>const g=t.getContext("webgl",{alpha:true,preserveDrawingBuffer:false});if(g){g.clearColor(1,0,1,1);g.clear(g.COLOR_BUFFER_BIT);window.webglReady=true;}</script>';
       pages.canvasplain = '<canvas id=t width=300 height=200></canvas><script>const g=t.getContext("2d");g.fillStyle="#3366cc";g.fillRect(0,0,300,200);</script>';
@@ -1352,7 +1360,7 @@ async function suite(name, exe) {
       const plain = await go();
       report('a solid plain-colour canvas still saves normally', plain.status === 'ok' && plain.w === 300 && plain.h === 200 && !!plain.path, plain);
     }
-    if (!only || only.includes('video')) {
+    if (mine('video')) {
       const report = (label, pass, info) => { if (!pass) bad++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} video: ${label}${pass ? '' : `  ${JSON.stringify(info)}`}`); };
       pages.videounloaded = '<video id=t width=300 height=200 preload="none" src="/no-video.mp4" style="background:#222"></video>';
       await show(page, `${A}/page?c=videounloaded`);
@@ -1378,7 +1386,7 @@ async function suite(name, exe) {
         vidState.state >= 2 && vidState.w > 0 && prot.status === 'none' && prot.shot && /protected video/i.test(protMsg.text || '') && protMsg.labels?.includes('Save screenshot'),
         { vidState, status: prot.status, shot: prot.shot, text: protMsg.text, labels: protMsg.labels });
     }
-    if (!only || only.includes('menu')) {
+    if (mine('menu')) {
       const reportMenu = (label, pass, info) => report(`menu: ${label}`, pass, info);
       const perms = await sw.evaluate(() => chrome.runtime.getManifest().permissions);
       reportMenu('manifest adds no new permissions',
@@ -1580,7 +1588,7 @@ async function suite(name, exe) {
         blockedResult.opened?.windowId === blockedResult.windowId && popupHeight <= 630,
         { blockedResult, popupHeight });
     }
-    if (!only || only.includes('coverLeak')) {
+    if (mine('coverLeak')) {
       await runCoverLeakTests({ name, page, sw, A, B, dir, files, pages, show, go, toastInfo, waitForToast, report, wait });
     }
     console.log(name, 'sample names:', fs.readdirSync(dir).slice(0, 4));
@@ -1595,9 +1603,24 @@ async function suite(name, exe) {
 const pick = process.argv[2] && process.argv[2] !== 'all' ? [process.argv[2]] : Object.keys(BROWSERS);
 let bad = 0;
 const only = process.argv[3]?.split(',');
+
+// One part of the cases, in its own process with its own browser, profile and test site.
+const part = (b, i, n) => new Promise(done => {
+  const child = spawn(process.execPath, [import.meta.filename, b], { env: { ...process.env, SHARD: `${i}/${n}` }, stdio: ['ignore', 'pipe', 'inherit'] });
+  createInterface({ input: child.stdout }).on('line', line => console.log(line));
+  child.on('close', code => done(code ? 1 : 0));
+});
+
+const parts = Number(process.env.SHARDS || 4);
 for (const b of pick) {
-  if (!only || only.includes('firstrun')) bad += await firstrun(b, BROWSERS[b]);
+  if (!only && !process.env.SHARD && parts > 1) {
+    const failed = (await Promise.all(Array.from({ length: parts }, (_, i) => part(b, i, parts)))).reduce((a, n) => a + n);
+    if (failed) console.log(`${failed} of ${parts} parts failed in ${b}`);
+    bad += failed;
+    continue;
+  }
+  if (only ? only.includes('firstrun') : shard === 0) bad += await firstrun(b, BROWSERS[b]);
   if (only?.join() !== 'firstrun') bad += await suite(b, BROWSERS[b]);
 }
-console.log(bad ? `${bad} FAILED` : 'ALL PASSED');
+console.log(process.env.SHARD ? `part ${process.env.SHARD} in ${pick}: ${bad} failed, ${Math.round(process.uptime())} s` : bad ? 'FAILED' : 'ALL PASSED');
 process.exit(bad ? 1 : 0);

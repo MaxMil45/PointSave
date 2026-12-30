@@ -74,12 +74,12 @@ node larger.test.mjs              # address guesses
 node names.test.mjs               # file name patterns
 node fingerprint.test.mjs         # visual fingerprints and repeat alerts
 node firstrun.test.mjs chrome     # nothing runs before the user agrees
-node run.mjs                      # test pages, both browsers (about 8 minutes each)
+node run.mjs                      # test pages, both browsers (about 6 minutes each)
 node cover-paste.mjs              # real clipboard Copy and Ctrl+V paste in Chrome and Edge
 node live.mjs edge results 5      # real websites, lists what counts first, then writes side-by-side pictures to results
 ```
 
-The tests expect Windows with Chrome and Edge in their usual folders. Set `SHARD=0/3`, `1/3`, `2/3` to split the live test across several browsers.
+The tests expect Windows with Chrome and Edge in their usual folders. Set `SHARD=0/3`, `1/3`, `2/3` to split the live test across several browsers. The test pages split themselves into four parts that run side by side. Set `SHARDS=1` to run them one after another.
 
 | File | Job |
 |---|---|
