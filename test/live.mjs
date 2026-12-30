@@ -3,12 +3,15 @@
 // Visits every page twice: first to write down which pictures count (targets.json), then to try them.
 // LIST=1 stops after the list. Pages that refuse, or are behind a notice or a login, are only recorded.
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { outcomes } from './outcomes.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { agree } from './firstrun.test.mjs';
 
 const exe = { chrome: 'C:/Program Files/Google/Chrome/Application/chrome.exe', edge: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' }[process.argv[2]];
+const runId = randomUUID();
 const out = path.resolve(process.argv[3]), per = +(process.argv[4] || 8), filter = process.argv[5]?.split(',');
 const SITES = [
   ['encyclopedia', 'https://en.wikipedia.org/wiki/Cat'], ['encyclopedia', 'https://commons.wikimedia.org/wiki/Commons:Featured_pictures/Animals/Mammals'],
@@ -103,7 +106,7 @@ try {
         if (!s.skip && site.eligible >= per) s.skip = 'over the limit for one page';
         if (s.skip) site.skipped[s.skip] = (site.skipped[s.skip] || 0) + 1;
         else site.eligible++;
-        const t = { id: targets.length, group, site: new URL(url).hostname, url, screen, ...s, eligible: !s.skip, why: s.skip || 'its middle is on screen, loaded and not covered' };
+        const t = { runId, id: targets.length, group, site: new URL(url).hostname, url, screen, ...s, eligible: !s.skip, why: s.skip || 'its middle is on screen, loaded and not covered' };
         targets.push(t);
         if (t.eligible) await crop(page, t, `target-${t.id}.jpg`).catch(() => {});
       }
@@ -122,7 +125,7 @@ try {
     const mine = targets.filter(t => t.url === url && t.eligible), problem = await visit(page, url);
     let at = -1;
     for (const t of mine) {
-      const row = { id: t.id, group, site: t.site, frame: t.frame, bg: t.kind === 'background', about: t.about };
+      const row = { runId, id: t.id, group, site: t.site, frame: t.frame, bg: t.kind === 'background', about: t.about };
       rows.push(row);
       try {
         if (problem) throw new Error(problem);
@@ -162,6 +165,10 @@ try {
       [...new Set(got.map(r => r.error).filter(Boolean))].join(' | ').slice(0, 200));
     write('rows.json', rows.map(({ seen, thumb, ...r }) => r));
   }
+  write('review-template.json', {
+    runId, verdicts: Object.fromEntries(rows.filter(r => r.path).map(r => [r.id, 'pending'])),
+  });
+  console.log('Before visual review', outcomes(rows));
   // How often does the check mistake one picture for a different one? Try every wrong pairing.
   const src = fs.readFileSync(path.resolve(import.meta.dirname, '../extension/offscreen.js'), 'utf8');
   const lab = await browser.newPage();

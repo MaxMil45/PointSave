@@ -59,3 +59,50 @@ Ad networks don't serve ads to an automated browser, so the test pages include 5
 - It asks first when it can't confirm: plain pictures under heavy shading, and pictures that are almost completely covered.
 - Pictures tilted in 3D are not turned back.
 - Browser pages and the extension stores are off limits to all extensions.
+
+## Readiness review · 30 December 2026
+
+**9/10** across core usefulness (3/3), reliability evidence (2.5/3), ease of use (2/2) and release readiness (1.5/2).
+
+The live save trials and screen comparisons address wrong-image saves directly. Heavily shaded images and overlapping frames remain hard to verify.
+
+- [ ] Extend the live-test protocol with a fixed set of shaded, partially covered and transformed pictures in nested frames. Record the intended picture before each attempt in Chrome and Edge.
+- [ ] Report wrong automatic saves, correct automatic saves, prompts and failures separately. Require zero wrong automatic saves on the fixed set and compare prompt rates with the previous release.
+
+### Reviewing a live run
+
+Compare the saved files with the intended pictures on the generated sheets.
+Copy `review-template.json` to `verdicts.json` in the same run folder. Keep its run ID
+and edit only the nested verdicts. Older runs without IDs still use a flat map.
+A pass requires at least one verified correct save. Map saved target IDs to
+results, for example `{"1":"correct","2":"wrong"}`. Run
+`node test/outcomes.mjs <folder>/rows.json <folder>/verdicts.json <folder>/targets.json`.
+The target list catches missing rows from interrupted runs. Prompt rate excludes
+vanished targets. Automatic accuracy uses reviewed downloads only.
+Wrong and unreviewed saves cause a nonzero exit. Check prompts, failures and
+disappeared targets separately. Keep a separate review file for each run.
+
+The local extension suite passed overlay, shaded, nested frame, flipped,
+nonuniform scale and slotted flip cases in Chrome and Edge at 100% and
+150% zoom on 30 December 2026. Reproduce with
+`node test/run.mjs all shaded,adnested,overlay,flipped,nonuniform_scale,slotted_flip`.
+These controlled pages do not replace manual checks on live ads.
+
+## What would earn 10/10
+
+One gesture saves the intended picture at the best verified resolution, or explains why a choice is needed.
+
+- [ ] **Core usefulness (3 points)** — For each fixture, record the intended source, pixel dimensions and whether animation should survive. Check decoded output and frame count, including a larger candidate that depicts a different image.
+- [ ] **Reliability evidence (3 points)** — Repeat the fixed trial above at two zoom levels and on high-density displays. Add a regression page for each mismatch, including late frame changes between pointing and saving.
+- [ ] **Ease of use (2 points)** — Test keyboard-only selection, cancellation, a browser download prompt and a denied permission. Make the distinction between a screenshot and an original visible before saving.
+- [ ] **Release readiness (2 points)** — Install the packaged extension in fresh Chrome and Edge profiles and upgrade from the previous version. Verify preferences survive, review any permission changes and publish results separately for synthetic and live pages.
+
+Reassess from 9/10 against the four categories above. Keep credit for existing evidence. For each completed check, record the build, environment, expected and observed result, and a link to the test or anonymised notes. Reserve full marks for demonstrated results with no unresolved critical failures in the supported workflow.
+
+## Critical review · 30 December 2026
+
+`Alt+C` clean PNG copy already exists, screenshots are a labelled offer (`background.js:415-428`), and 150% zoom tests exist (`test/run.mjs:252-254`).
+
+- **ADD (`new`):** Explain Chrome and Edge's *"Ask where to save each file"* setting on first run or blocked save. (Separately, add late image-swap race fixtures.)
+- **CUT:** Don't add 3D-tilt correction; fail closed to a labelled preview or screenshot choice. Move internal QA tables out of `PLAN.md` when ready.
+- **Real-world run:** Visually review real-site downloads in Chrome and Edge alongside the prompt-rate delta.

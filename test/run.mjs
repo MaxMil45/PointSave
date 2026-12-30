@@ -249,13 +249,17 @@ async function suite(name, exe) {
       if (!pass) bad++;
       console.log(`${pass ? 'ok  ' : 'FAIL'} ${name} an SVG opened on its own saves twice, as the original file (${one.status}, ${two.status}, same bytes: ${same})`);
     }
-    if (!only) for (const c of ['webp', 'ad', 'adnested', 'fit', 'bg']) await check(`${c} at 150% zoom`, c, 1.5);
-    if (!only) {
+    const zoomCases = ['webp', 'ad', 'adnested', 'fit', 'bg', 'shaded', 'overlay', 'flipped', 'nonuniform_scale', 'slotted_flip']
+      .filter(c => !only || only.includes(c));
+    for (const c of zoomCases) await check(`${c} at 150% zoom`, c, 1.5);
+    if (zoomCases.length) {
       // Reset the 150% site zoom before tests that use screen pixels and pointer coordinates.
       await sw.evaluate(async () => {
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
         await chrome.tabs.setZoom(tab.id, 1);
       });
+    }
+    if (!only) {
       // Pressing twice quickly must save once.
       await page.goto(`${A}/page?c=png`, { waitUntil: 'networkidle0' });
       await page.mouse.move(5, 5); await page.mouse.move(120, 120, { steps: 3 }); await wait(700);
