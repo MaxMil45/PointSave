@@ -177,9 +177,10 @@
     let m = new DOMMatrix();
     for (let p = el; p; p = outer(p)) if (p instanceof Element) {
       const s = getComputedStyle(p);
+      // CSS applies translate, rotate, scale, then transform, so prepend in reverse order while walking up.
+      if (s.transform !== 'none') { const t = new DOMMatrix(s.transform); m = new DOMMatrix([t.a, t.b, t.c, t.d, 0, 0]).multiply(m); }
       if (s.scale && s.scale !== 'none') { const [x, y = x] = s.scale.split(' ').map(Number); m = new DOMMatrix([x, 0, 0, y, 0, 0]).multiply(m); }
       if (s.rotate && s.rotate !== 'none') m = new DOMMatrix().rotate(parseFloat(s.rotate.split(' ').pop())).multiply(m);
-      if (s.transform !== 'none') { const t = new DOMMatrix(s.transform); m = new DOMMatrix([t.a, t.b, t.c, t.d, 0, 0]).multiply(m); }
     }
     const straight = Math.abs(m.b) + Math.abs(m.c) < 0.01;
     const flip = { x: straight && m.a < 0, y: straight && m.d < 0 };
