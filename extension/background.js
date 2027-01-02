@@ -161,9 +161,9 @@ async function ensureActionAll(tabId) {
   const missing = (await chrome.scripting.executeScript({
     target: { tabId, allFrames: true },
     func: () => !!(globalThis.__imageSaver && !globalThis.__imageSaver.ready)
-  })).filter(f => f.result).map(f => f.frameId);
-  if (missing.length)
-    await chrome.scripting.executeScript({ target: { tabId, frameIds: missing }, files: ['action.js'] });
+  })).some(f => f.result);
+  // Every frame, not a list: one ad frame closing in between would make a list fail. action.js does nothing where it isn't needed.
+  if (missing) await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['action.js'] });
 }
 function toast(tabId, data, documentId) {
   offers.delete(tabId);
