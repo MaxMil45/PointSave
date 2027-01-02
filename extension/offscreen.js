@@ -87,16 +87,46 @@ function sniff(b) {
   return /^(<\?xml|<!--|<!doctype svg|<svg)/i.test(text) && /<svg[\s>]/i.test(text) ? 'svg' : null;
 }
 
+// Fast header check so still PNG/WebP/AVIF files skip decoding a second time with ImageDecoder.
+function mayBeAnimated(b, type) {
+  if (type === 'gif') return true;
+  if (type === 'png') {
+    let i = 8;
+    while (i + 12 <= b.length) {
+      const len = ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+      const tag = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
+      if (tag === 'acTL') return true;
+      if (tag === 'IDAT' || tag === 'IEND' || len > b.length - i - 12) return false;
+      i += 12 + len;
+    }
+    return false;
+  }
+  if (type === 'webp')
+    return b.length >= 21 && String.fromCharCode(b[12], b[13], b[14], b[15]) === 'VP8X' && (b[20] & 0x02) !== 0;
+  if (type === 'avif') {
+    if (b.length < 16) return false;
+    const end = Math.min(b.length, ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0);
+    for (let i = 8; i + 4 <= end; i += 4) {
+      if (i === 12) continue;
+      const brand = String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
+      if (brand === 'avis' || brand === 'msf1') return true;
+    }
+    return false;
+  }
+  return false;
+}
+
 // Animations: the screen may show any frame, so keep a spread of them to compare with.
 async function sampleFrames(bytes, type) {
+  let d;
   try {
-    const d = new ImageDecoder({ data: bytes, type });
+    d = new ImageDecoder({ data: bytes, type });
     await d.tracks.ready; await d.completed;
     const n = d.tracks.selectedTrack.frameCount, out = [];
     if (n > 1) for (let i = 0; i < n; i += Math.ceil(n / 16)) out.push((await d.decode({ frameIndex: i })).image);
-    d.close();
     return out;
   } catch (e) { console.warn('PointSave frames:', e); return []; }
+  finally { try { d?.close(); } catch { /* already closed */ } }
 }
 
 async function load(url, failed, wait = 20000) {
@@ -122,7 +152,7 @@ async function load(url, failed, wait = 20000) {
     }
     const pic = await createImageBitmap(blob);
     if (pic.width <= 2 && pic.height <= 2) { pic.close(); return { spacer: true }; } // an invisible spacer, or a stand-in for a picture not loaded yet
-    const frames = ['gif', 'webp', 'png', 'avif'].includes(type) ? await sampleFrames(bytes, mime) : [];
+    const frames = mayBeAnimated(bytes, type) ? await sampleFrames(bytes, mime) : [];
     return { blob, type, pic, w: pic.width, h: pic.height, animated: frames.length > 0, frames };
   } catch (e) { failed.set(url.slice(0, 200), String(e)); return null; }
 }
@@ -179,11 +209,12 @@ function isClear(pic) {
 // Given the smaller file itself, stretches that instead, which is a surer test.
 // Returns how much is lost where the picture is busiest, or null if it is too plain to tell.
 const TILE = 96;
+const LIGHT_A = new Float32Array(TILE * TILE), LIGHT_B = new Float32Array(TILE * TILE);
 function detailLost(pic, factor, smaller) {
   if (pic.width < TILE * 1.5 || pic.height < TILE * 1.5) return null;
   const s = Math.max(8, Math.round(TILE / factor)), tiles = [];
   const small = canvas(s, s).getContext('2d'), read = () => canvas(TILE, TILE).getContext('2d', { willReadFrequently: true });
-  const light = g => { const d = g.getImageData(0, 0, TILE, TILE).data; return Array.from({ length: TILE * TILE }, (_, i) => 0.3 * d[4 * i] + 0.59 * d[4 * i + 1] + 0.11 * d[4 * i + 2]); };
+  const light = (g, out) => { const d = g.getImageData(0, 0, TILE, TILE).data; for (let i = 0; i < TILE * TILE; i++) out[i] = 0.3 * d[4 * i] + 0.59 * d[4 * i + 1] + 0.11 * d[4 * i + 2]; return out; };
   small.imageSmoothingQuality = 'high';
   const a = read(), b = read();
   b.imageSmoothingQuality = 'high';
@@ -198,7 +229,10 @@ function detailLost(pic, factor, smaller) {
       small.drawImage(a.canvas, 0, 0, s, s);
       b.drawImage(small.canvas, 0, 0, TILE, TILE);
     }
-    const one = light(a), two = light(b), mean = one.reduce((p, v) => p + v) / one.length;
+    const one = light(a, LIGHT_A), two = light(b, LIGHT_B);
+    let mean = 0;
+    for (let i = 0; i < TILE * TILE; i++) mean += one[i];
+    mean /= TILE * TILE;
     let spread = 0, lost = 0, n = 0;
     for (let j = 6; j < TILE - 6; j++) for (let i = 6; i < TILE - 6; i++) { const k = j * TILE + i; spread += (one[k] - mean) ** 2; lost += (one[k] - two[k]) ** 2; n++; }
     spread = Math.sqrt(spread / n); lost = Math.sqrt(lost / n);
@@ -311,16 +345,6 @@ async function toPng(pic) {
   return blob;
 }
 
-// Solid boxes replace the pixels themselves, so what was under them is not in the file.
-async function paintBoxes(pic, boxes) {
-  const c = redraw(pic, { x: 0, y: 0, w: pic.width, h: pic.height }), g = c.getContext('2d');
-  g.fillStyle = '#000';
-  for (const b of boxes) g.fillRect(b.x, b.y, b.w, b.h);
-  const covered = await createImageBitmap(c);
-  pic.close();
-  return covered;
-}
-
 // Wait for Save before making a lossy file. Copy always uses the unflattened source.
 const conversion = format => format === 'jpg' || format === 'webp' ? format : null;
 async function prepare(op, file, rect, boxes = []) {
@@ -348,8 +372,14 @@ async function prepare(op, file, rect, boxes = []) {
       c.getContext('2d').drawImage(pic, 0, 0, c.width, c.height);
       return c.toDataURL();
     }
-    if (boxes.length) pic = await paintBoxes(pic, boxes);
+    // Crop first, then paint solid black boxes directly on the cut canvas so nothing under them remains.
+    // Avoids allocating a second full-resolution canvas and ImageBitmap before cropping.
     const part = redraw(pic, rect);
+    if (boxes.length) {
+      const rx = Math.round(rect.x), ry = Math.round(rect.y), g = part.getContext('2d');
+      g.fillStyle = '#000';
+      for (const b of boxes) g.fillRect(b.x - rx, b.y - ry, b.w, b.h);
+    }
     // The new file is made from these pixels alone, so nothing else from the original comes along.
     return pack(await toPng(part), file.name, part, { screenshot: file.screenshot, convert: file.convert, fallback: file.fallback, parts: file.parts, fromTitle: file.fromTitle });
   } finally { pic.close(); }
