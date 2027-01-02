@@ -984,9 +984,10 @@ async function suite(name, exe) {
       const add = async name => {
         await options.bringToFront();
         await options.$eval('#newFolder', el => { el.value = ''; });
+        await options.$eval('#folderStatus', el => { el.textContent = ''; });
         await options.type('#newFolder', name);
         await options.keyboard.press('Enter');
-        await wait(200);
+        await options.waitForFunction(() => document.querySelector('#folderStatus').textContent, { timeout: 10000 });
         return options.$eval('#folderStatus', el => el.textContent);
       };
       const said = [];
