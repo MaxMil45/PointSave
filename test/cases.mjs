@@ -190,6 +190,7 @@ export const make=(at,A,B)=>{const P={},W={};
  add('coveredrotating', `<header style="position:fixed;z-index:2;top:0;left:0;right:0;height:150px;background:#fff">Menu</header>${at('/rotating', 'data-py=.85')}`, ['unsure']);
  add('moving', `<style>@keyframes m{to{transform:translateX(1400px)}}</style><div style="width:900px;overflow:hidden"><img src="/a.png" width=600 height=400 style="animation:m 6s linear infinite"></div><i id=t style="position:fixed;left:440px;top:120px;width:60px;height:60px;pointer-events:none"></i>`, a);
  add('maskicon24', '<a id=t style="display:block;width:28px;height:28px;background:#06c;mask:url(/logodark.png) center/cover no-repeat"></a>', ok(500));
+ add('hiddenpseudo', `<style>#hp{position:relative;width:300px;height:200px}#hp::before{content:"";display:none;position:absolute;inset:0;background:#000}#hp::after{content:"";visibility:hidden;position:absolute;inset:0;background:#000}</style><div id=hp>${img('/a.png')}<b style="position:absolute;left:0;right:0;bottom:0;height:40px;background:#000;color:#fff">Caption</b></div>`, a);
  add('svgdoc','',ok(2048));
  return {pages:P,want:W};};
 

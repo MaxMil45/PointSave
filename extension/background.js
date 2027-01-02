@@ -138,10 +138,33 @@ async function handleAction(tab, actions, action, m, documentId) {
   return null;
 }
 
-const call = async (tabId, frameId, method, ...args) => (await chrome.scripting.executeScript({
-  target: { tabId, frameIds: [frameId] }, args: [method, args],
-  func: (method, args) => globalThis.__imageSaver?.[method](...args)
-}))[0]?.result;
+const LAZY_METHODS = new Set(['find', 'read', 'passDown', 'toast']);
+const NEED_ACTION = '__pointsave_need_action__';
+const call = async (tabId, frameId, method, ...args) => {
+  const res = (await chrome.scripting.executeScript({
+    target: { tabId, frameIds: [frameId] }, args: [method, args, LAZY_METHODS.has(method), NEED_ACTION],
+    func: (method, args, needsAction, sentinel) => {
+      const api = globalThis.__imageSaver;
+      if (!api) return undefined;
+      if (needsAction && !api.ready) return sentinel;
+      return api[method](...args);
+    }
+  }))[0]?.result;
+  if (res !== NEED_ACTION) return res;
+  await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ['action.js'] });
+  return (await chrome.scripting.executeScript({
+    target: { tabId, frameIds: [frameId] }, args: [method, args],
+    func: (method, args) => globalThis.__imageSaver?.[method](...args)
+  }))[0]?.result;
+};
+async function ensureActionAll(tabId) {
+  const missing = (await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: () => !!(globalThis.__imageSaver && !globalThis.__imageSaver.ready)
+  })).some(f => f.result);
+  // Every frame, not a list: one ad frame closing in between would make a list fail. action.js does nothing where it isn't needed.
+  if (missing) await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['action.js'] });
+}
 function toast(tabId, data, documentId) {
   offers.delete(tabId);
   if (data.actions?.length) {
@@ -153,9 +176,17 @@ function toast(tabId, data, documentId) {
       ({ label, token, copy: !!copy, undo: !!undo, crop: !!crop, covering, preview, standalone })) };
   }
   // Don't send an automatic clipboard write into a different page after navigation.
-  if (documentId) return chrome.scripting.executeScript({
-    target: { tabId, documentIds: [documentId] }, args: [data], func: data => globalThis.__imageSaver?.toast(data)
-  }).then(() => true, () => false);
+  if (documentId) return (async () => {
+    const need = (await chrome.scripting.executeScript({
+      target: { tabId, documentIds: [documentId] },
+      func: () => !!(globalThis.__imageSaver && !globalThis.__imageSaver.ready)
+    }))[0]?.result;
+    if (need) await chrome.scripting.executeScript({ target: { tabId, documentIds: [documentId] }, files: ['action.js'] });
+    await chrome.scripting.executeScript({
+      target: { tabId, documentIds: [documentId] }, args: [data], func: data => globalThis.__imageSaver?.toast?.(data)
+    });
+    return true;
+  })().catch(() => false);
   return call(tabId, 0, 'toast', data).then(() => true, () => false);
 }
 
@@ -234,6 +265,7 @@ const everyFrame = (tabId, method, code) => chrome.scripting.executeScript({ tar
 
 // Hands a position from one frame to another, and returns where it arrived.
 async function handOver(tabId, frameId, method, ...args) {
+  if (method === 'passUp') await ensureActionAll(tabId);
   const code = crypto.randomUUID();
   await everyFrame(tabId, 'arm', code);
   await call(tabId, frameId, method, code, ...args);
